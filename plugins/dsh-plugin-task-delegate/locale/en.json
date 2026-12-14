@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Task delegation",
+    "description": "Delegate a task under a wall-clock budget with checkpoint messages and a resumable handoff contract, so a stopped child reports where it stopped instead of dying silently.",
+    "detail": "docs/DETAIL.md"
+  }
+}

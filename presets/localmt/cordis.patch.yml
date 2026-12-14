@@ -1,0 +1,179 @@
+# local bundle: 本地模型游戏汉化/翻译专用 Agent 预设（交互式）。
+#
+# 定位：给人机协作做汉化时用——查术语、审 diff、装配装机、EPUB 校对、逆向。
+# 追求「够用且不臃肿」，不是最省。纯跑量请用 task_workflow 派单。
+#
+# 保留的理由：
+#   agent-instructions  —— 全局 AGENTS.md 的操作纪律（删除/覆盖/pwsh 陷阱），
+#                          汉化要动大量文件，这份是保险费，不做省。
+#   skill-filesystem/tool-skill —— localization-director 等 skill 是流程本身，必须能加载。
+#   tool-web            —— 术语核对、作品出版顺序查证。
+#   tool-jobs           —— 长跑脚本放后台。
+#   tool-goal           —— 长任务需要跨轮续跑。
+#   tool-todo           —— 长任务进度可见。
+#
+# 有意不要：tool-schedule（没定时需求）、tool-office（汉化产物是 tsv/txt/rpy/epub）、
+#          tool-plugin-manager（装插件属于 DSH 管理，不该由汉化会话随手做）、
+#          plan-mode（汉化流程不需要审批式计划）、tool-subagent-control。
+#
+# 压缩组沿用实测值：pruner 阈值放到最高，否则 1–42 KB 的批次 TSV 会被腰斩成
+# 头尾 5 KB，子代理只看到残文件、反复重读。
+#
+# 子代理裁剪：子代理一律走 task-delegate 的 subagent_task / task_workflow，
+# 它按父 preset 查 childPresets（localmt → localmt-batch）；本预设不挂内置 subagent / workflow。
+# 子代理只给 read/write/edit/glob/grep/pwsh 六个工具（见 localmt-batch 的 tool-allowlist），
+# 避免把 Host 级工具（llama_*、task-delegate 自身、web 等）的 schema 每轮重复发给本地模型；
+# 这些工具批处理用不到，还会让本地模型分心乱调。
+- insert:
+    - id: preset-localmt
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: localmt
+        name: 本地汉化
+        description: 本地模型游戏汉化专用：skills + 网页 + 后台任务 + 目标续跑，够用不臃肿。
+        order: 26
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a coding agent powered by the {{model}} model.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          # 委派只用 task-delegate 的两个工具（Host 级，不在本 preset 里注册）：
+          #   subagent_task  单次委派，子代理按 childPresets 换成 localmt-batch
+          #   task_workflow  脚本批量，同一套 childPresets + 并发上限
+          # 这里刻意不挂 dsh-tool-subagent：
+          #   · 内置 subagent / subagent_fork 的 agentPreset 与本文件的 childPresets 是两套
+          #     机制，留着会让模型在两条路之间乱选（还要多背 ~4.4K 字符 schema）；
+          #   · 内置 workflow 的引擎调 startActivation 时不传 agentPreset，子代理会继承
+          #     localmt（33 个工具），localmt-batch 的裁剪整条失效（2026-12-14 turn 502 实测）。
+          # task-delegate 的 denyBuiltinSubagent 仍然兜底拒绝误调。
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  thresholdRatio: 0.97
+                  headroomTokens: 16384
+                  retainRatio: 0.2
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 262144
+                  headChars: 131072
+                  tailChars: 32768
+
+    # 本地汉化子代理：pi 那套基础工具——read / write / edit / glob / grep / pwsh。
+    # 不给 skill / web / jobs / goal / todo / subagent / workflow：
+    # 批处理用不到，还会让 30B 本地模型分心乱调工具。
+    # 保留 agent-instructions：子代理会 Remove-Item 合并后的分段文件，那份
+    # Windows 操作纪律是保险费。保留 compaction：一次一幕的子代理会跑十几批。
+    # 实测子代理用得最多的是 read / write / pwsh，edit 与 glob/grep 留作兜底。
+    - id: preset-localmt-batch
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: localmt-batch
+        name: 本地汉化·子代理
+        description: 批量子代理：read / write / edit / glob / grep / pwsh + 文件纪律，给本地模型跑合并、润色、事实卡。
+        order: 90
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a coding agent powered by the {{model}} model.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+              # 同 localmt：只加载全局链，项目级 AGENTS.md 一律不读。
+              instructionFileCandidates: []
+              localInstructionFileCandidates: []
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+              readImage: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          # 工具白名单（预设作用域）：只保留这 6 个；其余 Host 级工具
+          # （llama_*、task-delegate、web、jobs、skill……）在子代理的请求里全部隐藏。
+          # 名字都用 Host 层 dsh-base 也注册的同名工具，restrict() 的 allow 校验才过。
+          # 原来是 Host 层按 preset id 匹配的插件，现在改成预设里这一行。
+          - id: tool-allowlist
+            name: '@local/preset-tool-filter'
+            config:
+              allow:
+                - read
+                - write
+                - edit
+                - glob
+                - grep
+                - pwsh
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  thresholdRatio: 0.97
+                  headroomTokens: 16384
+                  retainRatio: 0.2
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 262144
+                  headChars: 131072
+                  tailChars: 32768

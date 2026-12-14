@@ -1,0 +1,87 @@
+{
+ "translate": {
+  "role": "Index 批量翻译（步 8–9）",
+  "start": {
+   "tool": "llama_start",
+   "model": "<MODELS_DIR>/Index-Translate-omni-35B.Q4_K_M.gguf",
+   "contextLength": 16384,
+   "parallel": 2,
+   "extraArgs": "-ngl 99 --n-cpu-moe 6 --threads 8 --jinja --spec-type none --cache-type-k q8_0 --cache-type-v q8_0"
+  },
+  "request": {
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   },
+   "max_tokens_per_line": 90,
+   "max_tokens_base": 512
+  },
+  "note": "所有文本必须先过 mask.py 掩码；整场一次送（≤90 行）；MTP 必须关（实测开着 5.1s/场，关掉 1.9s/场）；KV 必须 q8_0"
+ },
+ "breakpoint": {
+  "role": "大场景切点（步 9b）",
+  "start": {
+   "tool": "llama_start",
+   "model": "unsloth/Qwen4-35B-A3B-GGUF",
+   "variant": "UD-IQ3_XXS",
+   "contextLength": 196608,
+   "parallel": 1,
+   "extraArgs": "-ngl -1 --fit off --load-mode mmap --lazy-mode on --cache-type-k q8_0 --cache-type-v q8_0 --reasoning-budget 1024",
+   "speculative": "dflash2",
+   "draftModel": "<MODELS_DIR>/dflash-Qwen4-35B-A3B-Q4_K_M.gguf",
+   "draftN": 7
+  },
+  "request": {
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": true
+   },
+   "max_tokens": 2048
+  },
+  "note": "IQ3_XXS + DFlash2(Q4_K_M,n=7)；>90 行的场景必须切；两路并行：前半、后半各问一次；切点是判断题，思考预算统一 1024"
+ },
+ "review": {
+  "role": "语义审校（步 11）",
+  "start": {
+   "tool": "llama_start",
+   "model": "unsloth/Qwen4-35B-A3B-GGUF",
+   "variant": "UD-IQ3_XXS",
+   "contextLength": 196608,
+   "parallel": 1,
+   "extraArgs": "-ngl -1 --fit off --load-mode mmap --lazy-mode on --cache-type-k q8_0 --cache-type-v q8_0 --reasoning-budget 1024",
+   "speculative": "dflash2",
+   "draftModel": "<MODELS_DIR>/dflash-Qwen4-35B-A3B-Q4_K_M.gguf",
+   "draftN": 7
+  },
+  "request": {
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": true
+   },
+   "max_tokens": 3072
+  },
+  "note": "IQ3_XXS + DFlash2(Q4_K_M,n=7)；一幕一个子代理逐场跑；思考预算统一 1024；196K + q8_0 KV"
+ },
+ "terms": {
+  "role": "术语抽取（阶段一，Qwen 思考 1024）",
+  "start": {
+   "tool": "llama_start",
+   "model": "unsloth/Qwen4-35B-A3B-GGUF",
+   "variant": "UD-IQ3_XXS",
+   "contextLength": 196608,
+   "parallel": 1,
+   "extraArgs": "-ngl -1 --fit off --load-mode mmap --lazy-mode on --cache-type-k q8_0 --cache-type-v q8_0 --reasoning-budget 1024",
+   "speculative": "dflash2",
+   "draftModel": "<MODELS_DIR>/dflash-Qwen4-35B-A3B-Q4_K_M.gguf",
+   "draftN": 7
+  },
+  "request": {
+   "temperature": 0.2,
+   "chat_template_kwargs": {
+    "enable_thinking": true
+   },
+   "max_tokens": 4096
+  },
+  "note": "IQ3_XXS + DFlash2(Q4_K_M,n=7)；一幕一个子代理；只抽专名与术语并定译名，不写译文；不用于 DeepSeek，Qwen 够了"
+ }
+}

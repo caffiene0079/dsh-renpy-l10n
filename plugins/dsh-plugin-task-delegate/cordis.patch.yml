@@ -1,0 +1,56 @@
+# Task-level delegation. The tool name and every budget below are editable:
+# a matching override replaces the complete config, so restate what you keep.
+- insert:
+    - id: task-delegate
+      name: dsh-plugin-task-delegate
+      config:
+        # Default wall-clock budget for one delegated task (30 minutes).
+        timeBudgetMs: 1800000
+        # Two tool names: start a task, and join one when you need it now.
+        # The `subagent_` prefix is deliberate: the chat client classifies
+        # `subagent` and `subagent_*` calls into the "coordinated subagents"
+        # activity group, so a task shows up next to native subagents instead
+        # of as a generic tool call.
+        toolName: subagent_task
+        waitToolName: wait_task
+        # Checkpoint messages: converge at 70%, stop exploring at 90%,
+        # write the handoff at 100%.
+        softAt: 0.7
+        hardAt: 0.9
+        # How long the child has to answer after the 100% message before it is
+        # interrupted.
+        graceMs: 90000
+        # Optional guard against "busy but not progressing": warn once after
+        # this many steps. 0 disables it.
+        maxSteps: 0
+        # Per-request output ceiling for every child this plugin starts.
+        # 0 = do NOT impose one: the child inherits exactly what its model
+        # registry allows, and this plugin adds no second cap of its own.
+        # Set a positive number only to raise that registry value for one
+        # model family; pass `max_tokens` per call for a one-off override.
+        defaultMaxTokens: 0
+        # Do NOT raise a provider ceiling to "unlimited": the compaction point
+        # is min(ratio*ctx, ctx - maxTokens - headroom), so an oversized value
+        # silently disables compaction and the task dies at the context wall.
+        maxTokensByProvider: {}
+        # When a child is cut by the per-request output limit, continue it this
+        # many times (fresh child, previous tail quoted back) before reporting
+        # partial-truncated. 0 disables continuation.
+        maxContinuations: 2
+        # Prompt section that tells the model how to read the status line.
+        # Completion notices come from the subagent manager (`delivery: 'parent'`);
+        # this plugin never fabricates a user-role message.
+        promptSection: true
+        # Hard guard: refuse the built-in `subagent` / `subagent_fork` calls and
+        # point the model at delegate_task. Set false to keep the built-ins
+        # available (the prompt section still says delegate_task is the default).
+        denyBuiltinSubagent: true
+        # Which Agent Preset a delegated child composes, keyed by the PARENT's
+        # preset id. A trimmed child preset keeps the per-request tool schemas
+        # (and the prompt sections they bring) out of every batch child; other
+        # sessions keep inheriting the parent's preset.
+        # 本地汉化（localmt）派出去的子代理用 localmt-batch：read / write / edit /
+        # glob / grep / pwsh 六个工具；子预设里的 tool-allowlist 会掩掉 llama_*、
+        # 本插件自身等 Host 级工具，固定开销 ~15.3K → ~4.6K token。
+        childPresets:
+          localmt: localmt-batch

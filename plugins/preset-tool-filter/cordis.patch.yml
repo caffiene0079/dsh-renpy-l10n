@@ -1,0 +1,32 @@
+# One Host row: mask inherited (Host-level) tools for selected Agent Presets.
+#
+# Why this exists: a preset only decides which preset-scoped plugins mount, so
+# Host-level tools (llama-service, task-delegate, workspace-dependencies, ...)
+# reach every agent and are re-sent on every request. `ctx.tools.restrict()` is
+# the public per-agent mask; this row wires it to preset ids.
+#
+# `allow` is the whitelist form: only the inherited tools named there stay
+# visible; every other Host-level tool is hidden, including ones registered
+# later. A name that is not currently offered is ignored — a preset's own
+# scoped tools are never subject to restrict(), so they stay visible anyway.
+#
+# Every value below can be overridden from the profile patch layer, which is
+# applied after this bundle layer.
+- insert:
+    - id: preset-tool-filter
+      name: '@local/preset-tool-filter'
+      config:
+        presets:
+          # 本地汉化·子代理：白名单 = 只有这 6 个工具（read/write/edit/glob/grep/pwsh）。
+          # 这 6 个由 localmt-batch 预设自己挂载，不在 restrict() 的作用域内；
+          # 白名单在这里的效果是：所有 Host 级工具（llama_*、task-delegate 的 4 个、
+          # load_workspace_dependencies、working_directory……）一个都不给，以后新增的
+          # Host 工具也自动不给，不用再维护黑名单。
+          localmt-batch:
+            allow:
+              - read
+              - write
+              - edit
+              - glob
+              - grep
+              - pwsh

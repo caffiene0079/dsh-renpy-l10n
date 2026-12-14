@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+*.tsv text eol=lf
+*.rpy text eol=lf
+*.ps1 text eol=crlf

@@ -49,7 +49,7 @@ Copy-Item -Recurse skills\* <DSH skills 目录>\
 
 安装顺序、llama.cpp 路径、模型与 drafter 配置、profile provider 配置见 [docs/dsh-setup.md](docs/dsh-setup.md)。
 
-**`unsloth-local` 是 llama 直连，不是 Unsloth 网关。** profile 里的 provider 名 `unsloth-local` 是历史命名，`baseURL` 直接指向 `http://127.0.0.1:8899/v1` 的 `llama-server`。不建议使用 Unsloth 的代理网关：它会往请求里注入额外上下文，网关本身也有性能问题；直连与代理的实测对比见 [`case/proxy-bench.md`](skills/localization-director/case/proxy-bench.md)。本仓库只带直连用的 `llama-service`，不带 `unsloth-service`。
+**`unsloth-local` 是 llama 直连，不是 Unsloth 网关。** profile 里的 provider 名 `unsloth-local` 是历史命名，`baseURL` 直接指向 `http://127.0.0.1:8899/v1` 的 `llama-server`。不建议使用 Unsloth 的代理网关：它会在请求里多塞约 1,000 token 的完全用不到的工具定义，网关本身也有性能问题；直连与代理的实测对比见 [`case/proxy-bench.md`](skills/localization-director/case/proxy-bench.md)。本仓库只带直连用的 `llama-service`，不带 `unsloth-service`。
 
 ## 模型
 

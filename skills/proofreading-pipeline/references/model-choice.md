@@ -6,7 +6,7 @@
 
 ## 为什么必须直连
 
-代理（unsloth / Studio 那类网关）会塞进工具 schema、打开思考、甚至自己发起 `web_search`（实测：`localization-director/case/proxy-bench.md`）。
+代理（unsloth / Studio 那类网关）会多塞进约 1,000 token 的无关工具 schema，甚至自己发起 `web_search`（实测：`localization-director/case/proxy-bench.md`）。
 
 ## 怎么拿到端口和 key
 

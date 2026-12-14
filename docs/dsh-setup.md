@@ -76,7 +76,7 @@ plugin_manager install_bundle target="<本仓库目录>\presets\localmt"
 
 ### 不建议经 Unsloth 代理网关
 
-`llama-service` 直接执行 `llama-server`，provider 也直接连它。不要改成 Unsloth Studio 的代理网关：代理会往请求里注入额外上下文（工具 schema、系统提示等），而且网关本身也有性能问题。实测差异见 [`skills/localization-director/case/proxy-bench.md`](../skills/localization-director/case/proxy-bench.md)：直连 prompt tokens 896、单场 1.0–1.7s；走代理 6,510 tokens、单场 74.8s，4 路并发 212 行从约 5s 变 200s，输出还会被工具调用打断。本仓库只带直连用的 `llama-service`，不带 `unsloth-service`。
+`llama-service` 直接执行 `llama-server`，provider 也直接连它。不要改成 Unsloth Studio 的代理网关：代理会在请求里多塞约 1,000 token 的完全用不到的工具定义，而且网关本身也有性能问题。实测差异见 [`skills/localization-director/case/proxy-bench.md`](../skills/localization-director/case/proxy-bench.md)：直连 prompt tokens 896、单场 1.0–1.7s；走代理约 1,900 tokens（多约 1,000）、单场 74.8s，4 路并发 212 行从约 5s 变 200s，输出还会被工具调用打断。本仓库只带直连用的 `llama-service`，不带 `unsloth-service`。
 
 ## 验证
 

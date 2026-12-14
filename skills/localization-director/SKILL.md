@@ -54,7 +54,7 @@ Qwen4 的三份配置共用同一个量化/草稿器（**UD-IQ3_XXS + DFlash2** 
 
 ### 三条硬约束
 
-1. **直连 llama-server，不走代理。** 代理会塞工具 schema、自己开思考甚至调 `web_search`（数字见 `case/proxy-bench.md`）。
+1. **直连 llama-server，不走代理。** 代理会多塞约 1,000 token 的无关工具、甚至自己调 `web_search`（数字见 `case/proxy-bench.md`）。
 2. **所有 Qwen4 环节统一开思考、预算 1024。** 不要按任务切换思考参数；无上限时子代理会跑到被中断。
 3. **翻译与审校必须用不同模型。** Index 自己评自己看不出主客颠倒；审校固定用 Qwen4。
 

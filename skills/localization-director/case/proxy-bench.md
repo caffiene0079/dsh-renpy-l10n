@@ -2,11 +2,13 @@
 
 | | 直连 | 走代理 |
 |---|---|---|
-| prompt tokens | 896 | 6,510 |
+| prompt tokens | 896 | 约 1,900（多约 1,000） |
 | 单场耗时 | 1.0–1.7 s | 74.8 s |
 | 4 路并发（212 行） | 约 5 s | 200 s |
 | 输出格式 | 稳定 | 常被工具调用打断 |
 
 代理日志可见它自己执行工具：`execute_tool: name=web_search, timeout=300`。
 
-**结论**：直连 llama-server；代理会塞工具 schema、开思考、甚至发起 web_search。
+多出的约 1,000 prompt tokens 主要来自代理额外塞进来的一批完全用不到的工具定义。
+
+**结论**：直连 llama-server；代理会多塞约 1,000 token 的无关工具，还可能自行发起 `web_search`，拖慢请求并打断输出格式。

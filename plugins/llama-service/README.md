@@ -2,7 +2,7 @@
 
 本地 llama.cpp（`llama-server`）的启停、状态、日志与模型清单工具，供本地模型 agent 和子代理调用。插件最多持有一个服务，不会自动启动；调用 `llama_start` 才会起服务。
 
-**直连，不走 Unsloth 代理网关。** 这个插件直接执行 `llama-server`，profile 里的 `llm-pi-ai` provider 也应直接指向 `http://127.0.0.1:8899/v1`（provider 名 `unsloth-local` 是历史命名，实际是 llama 直连）。不要经 Unsloth Studio 的代理网关：它会往请求里注入额外上下文，网关本身也有性能问题；实测数字见 [localization-director 的 proxy-bench 案例](../../skills/localization-director/case/proxy-bench.md)。
+**直连，不走 Unsloth 代理网关。** 这个插件直接执行 `llama-server`，profile 里的 `llm-pi-ai` provider 也应直接指向 `http://127.0.0.1:8899/v1`（provider 名 `unsloth-local` 是历史命名，实际是 llama 直连）。不要经 Unsloth Studio 的代理网关：它会在请求里多塞约 1,000 token 的完全用不到的工具定义，网关本身也有性能问题；实测数字见 [localization-director 的 proxy-bench 案例](../../skills/localization-director/case/proxy-bench.md)。
 
 ## 工具
 

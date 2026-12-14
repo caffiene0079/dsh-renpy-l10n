@@ -4,6 +4,12 @@
 
 > 本仓库不含成人向内容。这类场景的可选附加润色只保留流程与提示词结构说明（[adult-content.md](skills/localization-director/references/adult-content.md)），不收录具体提示词、词表与示例；需要更具体的翻译或润色建议时，可自行用 Google AI 模式等搜索式 AI 查询。
 
+## 背景
+
+网上能找到的 Ren'Py 游戏汉化质量参差不齐——这里主要说的是机翻版，不是人工精校版。很多机翻不仅生硬，专名、语气和前后文也很难统一。既然如此，不如自己搭一条能稳定产出高质量汉化的流水线。
+
+这套流程已经在作者实际做过的几个 Ren'Py 项目上跑通，基本可以确认它的有效性。各个环节的产出情况都可以让 AI 生成「原文 / 初译 / 最终产物」三档对比 HTML 来快速检查结果；对应脚本在 `story-translation-pipeline` 的 [`mk_compare_html.py`](skills/story-translation-pipeline/scripts/mk_compare_html.py) 和 [`mk_diff_html.py`](skills/story-translation-pipeline/scripts/mk_diff_html.py)。
+
 ## 包含的 skill
 
 | Skill | 负责 |

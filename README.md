@@ -2,7 +2,7 @@
 
 面向 **DeepSeek Harness（DSH）** 的一套 Ren'Py 游戏汉化 skill：从拿到游戏到交付可玩中文版，把「反编译 → 场景提取 → 批量翻译 → 术语 → 校对改稿 → 回填 → 字体与语言 → 验收」串成一条每一步都有验收标准的流水线。仓库同时附带让这套流程在 DSH 里运行的 Agent preset 与 Host 插件。
 
-> 本仓库不含成人向内容。这类场景的可选附加润色只保留流程与提示词结构说明（[adult-content.md](skills/localization-director/references/adult-content.md)），不收录具体提示词、词表与示例；需要更具体的翻译或润色建议时，可自行用 Google AI 模式等搜索式 AI 查询。
+> 本仓库不含成人向内容。翻译阶段统一使用默认（SFW）提示词；成人向内容只在可选的校对/润色环节处理，只保留流程与润色提示词结构说明（[adult-content.md](skills/localization-director/references/adult-content.md)），不收录具体提示词、词表与示例；需要更具体的翻译或润色建议时，可自行用 Google AI 模式等搜索式 AI 查询。
 
 ## 背景
 
@@ -103,7 +103,7 @@ Omni 35B 的表现非常惊艳，值得被更多人看到。
 | 7–9 | 术语表、掩码、批量翻译、大场景切点 | `story-translation-pipeline` |
 | 9c–9d | 术语审定、建幕工作区 | `story-translation-pipeline` / `proofreading-pipeline` |
 | 10–11c | 格式校验、语义审校、机械复扫、改稿 | `proofreading-pipeline` |
-| 12 | 成人向场景的附加润色（可选，本仓库只保留流程占位） | 见 [adult-content.md](skills/localization-director/references/adult-content.md) |
+| 12 | 校对/润色阶段的成人向附加处理（可选，本仓库只保留流程占位） | 见 [adult-content.md](skills/localization-director/references/adult-content.md) |
 | 13–16 | 回填补丁、字体与默认语言、`lint`/实机、交付 | `renpy-reverse-localization` / `localization-director` |
 
 几条原则：
@@ -116,7 +116,7 @@ Omni 35B 的表现非常惊艳，值得被更多人看到。
 
 ## 成人向内容
 
-本仓库不收录成人向内容的写法、词表、示例或完整提示词。`localization-director` 第 12 步只保留流程占位，[adult-content.md](skills/localization-director/references/adult-content.md) 记录了两段提示词（初译 / 附加润色）的大体结构：角色与目标 → 适用范围与分档 → 用词/风格维度 → 硬约束 → 输出格式与自检。更多相关建议可自行用 Google AI 模式等搜索式 AI 查询。
+本仓库不收录成人向内容的写法、词表、示例或完整提示词。翻译阶段统一使用默认（SFW）提示词，不为成人向场景单独换翻译提示词；成人向内容只在可选的校对/润色环节处理。`localization-director` 第 12 步只保留流程占位，[adult-content.md](skills/localization-director/references/adult-content.md) 记录了该环节的流程与润色提示词结构。更多相关建议可自行用 Google AI 模式等搜索式 AI 查询。
 
 ## 案例
 

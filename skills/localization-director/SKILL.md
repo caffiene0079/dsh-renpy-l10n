@@ -27,7 +27,7 @@ description: "Ren'Py 游戏汉化的入口与调度：把「拿到游戏」到�
 | 11 | 语义审校（**一幕派一个 Qwen4 子代理**，内部逐场打勾） | `proofreading-pipeline` | 每场有输出（问题行或 `ALL OK`）；索引表 `done` 全为 DONE；跨场不一致必须报 |
 | 11b | **机械复扫**：按全局术语表扫译文 | `story-translation-pipeline` | 未按表译的行全部列出 |
 | 11c | **改稿**：`fixlist` 交 DeepSeek 子代理逐场改 ZH | `proofreading-pipeline` | 清单条目逐条落实 |
-| 12 | （可选）成人向场景的附加润色：本仓库只保留流程与提示词结构占位 | 自行处理，见 `references/adult-content.md` | 按该文档的流程收尾；占位符与标签未破 |
+| 12 | （可选）校对/润色阶段的成人向附加处理：本仓库只保留流程与润色提示词结构占位 | 自行处理，见 `references/adult-content.md` | 按该文档的流程收尾；占位符与标签未破 |
 | 13 | 重建补丁 `zz_zh_dlg_*.rpy`（先跑 `check_ids.py --fix`） | `renpy-reverse-localization` | 块数与 id 数一致 |
 | 14 | 字体、默认语言、字号 | 同上 | 无豆腐块，启动即中文 |
 | 15 | `lint` + 实机 | 同上 | 0 error，双击 exe 能玩 |
@@ -95,7 +95,7 @@ python scripts/check_ids.py --base <项目> --fix
 
 **三、成人向场景**
 
-按正常流程翻译与审校；可选的附加润色只按 `references/adult-content.md` 的流程说明自行处理。
+翻译与审校统一走正常流程——翻译阶段使用默认（SFW）提示词，不单独为成人向场景更换翻译提示词；成人向内容只在可选的校对/润色阶段按 `references/adult-content.md` 的流程处理。
 
 ## 项目目录建议
 

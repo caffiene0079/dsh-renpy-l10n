@@ -8,7 +8,7 @@
 
 网上能找到的 Ren'Py 游戏汉化质量参差不齐——这里主要说的是机翻版，不是人工精校版。很多机翻不仅生硬，专名、语气和前后文也很难统一。既然如此，不如自己搭一条能稳定产出高质量汉化的流水线。
 
-这套流程已经在作者实际做过的几个 Ren'Py 项目上跑通，基本可以确认它的有效性。各个环节的产出情况都可以让 AI 生成「原文 / 初译 / 最终产物」三档对比 HTML 来快速检查结果；对应脚本在 `story-translation-pipeline` 的 [`mk_compare_html.py`](skills/story-translation-pipeline/scripts/mk_compare_html.py) 和 [`mk_diff_html.py`](skills/story-translation-pipeline/scripts/mk_diff_html.py)。
+这套流程已经在作者实际下载过的几个 Ren'Py 项目上跑通，基本可以确认它的有效性。各个环节的产出情况都可以让 AI 生成「原文 / 初译 / 最终产物」三档对比 HTML 来快速检查结果；对应脚本在 `story-translation-pipeline` 的 [`mk_compare_html.py`](skills/story-translation-pipeline/scripts/mk_compare_html.py) 和 [`mk_diff_html.py`](skills/story-translation-pipeline/scripts/mk_diff_html.py)。
 
 ## 包含的 skill
 

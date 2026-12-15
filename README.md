@@ -19,6 +19,14 @@
 | [`story-translation-pipeline`](skills/story-translation-pipeline/SKILL.md) | 术语表、掩码、按场景批量翻译、术语审定、改稿与质检归一、对照 HTML |
 | [`proofreading-pipeline`](skills/proofreading-pipeline/SKILL.md) | 格式校验、逐场语义审校（换模型）、问题表与改稿清单、术语复扫与 id 校验 |
 
+## 适用范围
+
+这套流程跟 Ren'Py 不是强绑定关系。项目名带 `renpy` 只是因为最初按 Ren'Py 游戏做；真正专用于 Ren'Py 的只有 `renpy-reverse-localization`（取文本、回填、装机），以及入口 `localization-director` 里对应的默认路径。
+
+中间的翻译流水线（`story-translation-pipeline` + `proofreading-pipeline`）与引擎无关：只要把要翻译的文本整理成 `[id] 说话人｜EN` 的场景文档，任何类型的游戏都能接进来。其他引擎的游戏用 [REA](https://github.com/morluto/rea) 这类逆向工具把文本处理出来、按这个格式整理好，就能直接走后面的翻译、校对和回填流程。
+
+欢迎提交其他引擎的对应 skill 来补充：需要补的只是「怎么拿到文本 / 怎么对齐 id / 怎么装回去」，翻译 pipeline 可以直接复用。
+
 ## 环境要求
 
 - DSH，以及本仓库附带的预设与插件（见「DSH 集成」与 [docs/dsh-setup.md](docs/dsh-setup.md)）

@@ -70,6 +70,9 @@ function globalToolNames(tools) {
  * context is that preset's generation scope. A restriction applied here is
  * inherited by every agent bound to the preset generation through the scope
  * parent chain — no agent listener and no preset-id match needed.
+ * In this form `deny` is the reliable choice: it accepts names not offered yet
+ * (provider tools are added per Agent after mount) and names only what to hide,
+ * leaving this preset's own scoped tools visible.
  * @param ctx - preset-scoped context with the `tools` service.
  * @param config - `allow` and/or `deny` inherited tool names.
  */
@@ -77,18 +80,21 @@ function applyScoped(ctx, config) {
   const allow = Array.isArray(config.allow) ? stringSet(config.allow) : undefined
   const deny = stringSet(config.deny)
   if (allow === undefined && deny.size === 0) return
-  // Only names the deployment registers as inherited tools can be restricted
-  // here; a name it does not offer is ignored so a preset mount never fails on
-  // an absent optional tool.
-  const global = globalToolNames(ctx.tools)
-  if (allow !== undefined) {
-    const kept = global.filter((tool) => allow.has(tool) && !deny.has(tool))
-    ctx.tools.restrict({ allow: kept })
-    ctx.logger?.info?.(`preset-tool-filter: preset scope keeps inherited [${kept.join(', ') || 'none'}]`)
+  if (allow === undefined) {
+    // `deny` accepts names nothing offers yet. Pass the configured names
+    // through unfiltered: provider tools (llama_*, task-delegate, ...) are
+    // added to Agents after this preset mounts, so intersecting with the
+    // mount-time visible set would drop them and let them reach subagents.
+    ctx.tools.restrict({ deny: [...deny] })
+    ctx.logger?.info?.(`preset-tool-filter: preset scope denies [${[...deny].join(', ')}]`)
     return
   }
-  const denied = global.filter((tool) => deny.has(tool))
-  if (denied.length > 0) ctx.tools.restrict({ deny: denied })
+  // `allow` names must be inherited by this scope. Intersect with the
+  // currently inherited set so an absent optional tool never fails the mount.
+  const global = globalToolNames(ctx.tools)
+  const kept = global.filter((tool) => allow.has(tool) && !deny.has(tool))
+  ctx.tools.restrict({ allow: kept })
+  ctx.logger?.info?.(`preset-tool-filter: preset scope keeps inherited [${kept.join(', ') || 'none'}]`)
 }
 
 /**

@@ -50,15 +50,15 @@ Copy-Item -Recurse skills\* <DSH skills 目录>\
 
 | 路径 | 作用 |
 |---|---|
-| `presets/localmt/` | Agent preset：`localmt`（交互式）与 `localmt-batch`（`localmt` 委派的子代理，只给 6 个工具） |
+| `presets/localmt/` | Agent preset：`localmt`（交互式）与 `localmt-batch`（`localmt` 委派的子代理，只给 7 个文件 / shell 工具） |
 | `plugins/dsh-plugin-task-delegate/` | Host 插件：`subagent_task` / `wait_task` / `task_workflow`；`childPresets: localmt → localmt-batch` |
 | `plugins/llama-service/` | Host 插件：`llama_start` / `llama_status` / `llama_stop` / `llama_logs` / `llama_list`，管理本地 `llama-server` |
-| `plugins/preset-tool-filter/` | 预设内工具白名单：`localmt-batch` 只保留 `read` / `write` / `edit` / `glob` / `grep` / `pwsh` |
+| `plugins/preset-tool-filter/` | 预设内工具掩码：用 deny 列表隐藏 Host 工具，`localmt-batch` 只保留 `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh` |
 
 `presets/localmt` 是一个 DSH bundle，里面声明了两个 Agent preset（配置都在 `presets/localmt/cordis.patch.yml`）：
 
-- **`localmt`（本地汉化）**：交互式主会话用。提供 skill 加载与调用、文件读写 / 搜索、PowerShell、网页检索、后台任务、goal、todo、ask-user 等工具，适合查术语、审校、装配、逆向等需要人机协作的环节。它不挂内置 `subagent` / `workflow`，委派只走 task-delegate 的 `subagent_task` / `task_workflow`。
-- **`localmt-batch`（本地汉化·子代理）**：`localmt` 派子代理时自动使用的裁剪版。只保留 `read` / `write` / `edit` / `glob` / `grep` / `pwsh` 六个工具；预设内的 `preset-tool-filter` 白名单会把 `llama_*`、task-delegate、web、jobs 等 Host 级工具隐藏掉，也不挂 skill / goal / todo。
+- **`localmt`（本地汉化）**：交互式主会话用。提供 skill 加载与调用、文件读写 / `apply_patch` / 搜索、PowerShell、网页检索、后台任务、goal、todo、ask-user 等工具，适合查术语、审校、装配、逆向等需要人机协作的环节。它不挂内置 `subagent` / `workflow`，委派只走 task-delegate 的 `subagent_task` / `task_workflow`。
+- **`localmt-batch`（本地汉化·子代理）**：`localmt` 派子代理时自动使用的裁剪版。只保留 `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh` 七个工具；预设内的 `preset-tool-filter` 通过 deny 列表把 `llama_*`、task-delegate、web、jobs 等 Host 级工具隐藏掉，也不挂 skill / goal / todo。
 
 预设本身不实现这些工具，也不绑定模型；它只决定会话使用哪些预设级插件、带哪些提示段和压缩配置。工具来自 DSH 内置包与 Host 级插件，模型由会话设置和子代理调用的 `provider` / `model` 决定。安装后在会话里选择「本地汉化」（id `localmt`）；`localmt-batch` 由 task-delegate 的 `childPresets` 自动选择，通常不用手选。
 

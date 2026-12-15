@@ -50,7 +50,7 @@
         # (and the prompt sections they bring) out of every batch child; other
         # sessions keep inheriting the parent's preset.
         # 本地汉化（localmt）派出去的子代理用 localmt-batch：read / write / edit /
-        # glob / grep / pwsh 六个工具；子预设里的 tool-allowlist 会掩掉 llama_*、
-        # 本插件自身等 Host 级工具，固定开销 ~15.3K → ~4.6K token。
+        # apply_patch / glob / grep / pwsh 七个工具；子预设里的 deny 掩码会隐藏
+        # llama_*、本插件自身等 Host 级工具，固定开销 ~15.3K → ~4.6K token。
         childPresets:
           localmt: localmt-batch

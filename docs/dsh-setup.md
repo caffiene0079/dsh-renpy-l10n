@@ -6,10 +6,10 @@
 
 | 路径 | 类型 | 作用 |
 |---|---|---|
-| `presets/localmt/` | Agent preset | `localmt`（交互式）与 `localmt-batch`（`localmt` 委派出去的子代理，只给 6 个工具） |
+| `presets/localmt/` | Agent preset | `localmt`（交互式）与 `localmt-batch`（`localmt` 委派出去的子代理，只给 7 个文件 / shell 工具） |
 | `plugins/dsh-plugin-task-delegate/` | Host 插件 | `subagent_task` / `wait_task` / `task_workflow`；`cordis.patch.yml` 里 `childPresets: localmt → localmt-batch`，并拒绝内置 `subagent` / `subagent_fork` |
 | `plugins/llama-service/` | Host 插件 | `llama_start` / `llama_status` / `llama_stop` / `llama_logs` / `llama_list`；直接管理本地 `llama-server` |
-| `plugins/preset-tool-filter/` | 预设内工具白名单 | `localmt-batch` 只保留 `read` / `write` / `edit` / `glob` / `grep` / `pwsh` |
+| `plugins/preset-tool-filter/` | 预设内工具掩码 | 用 deny 列表隐藏 Host 工具，`localmt-batch` 只保留 `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh` |
 
 `localmt` 预设故意不挂内置 `subagent` / `workflow`，子代理一律从 task-delegate 走；skill 文档里说的“派子代理”就是 `subagent_task`。`proofreading-pipeline` 调用子代理时使用 `provider = unsloth-local, model = unsloth/Qwen4-35B-A3B-GGUF`，所以 profile 里要注册这个 provider。
 
@@ -17,8 +17,10 @@
 
 `presets/localmt/` 只有一个 bundle，但里面声明了两个 DSH Agent preset（都在 `presets/localmt/cordis.patch.yml`）：
 
-- **`localmt`（显示名「本地汉化」）**：交互式主会话用。挂载 persona、AGENTS 指令、时间上下文、文件读写 / 搜索、PowerShell、skill 加载与调用、后台任务、goal、todo、ask-user、web、present 与 compaction；用于查术语、审校、装配、逆向等需要人机协作的环节。不挂内置 `subagent` / `workflow`，委派只走 task-delegate。
-- **`localmt-batch`（显示名「本地汉化·子代理」）**：`localmt` 派出的子代理用（task-delegate 的 `childPresets` 会把 `localmt` 的子代理切到它）。只保留 `read` / `write` / `edit` / `glob` / `grep` / `pwsh`，并用预设内的 `preset-tool-filter` 白名单隐藏 `llama_*`、task-delegate、web、jobs 等 Host 级工具；不挂 skill、web、goal、todo，也不挂内置 subagent/workflow。
+- **`localmt`（显示名「本地汉化」）**：交互式主会话用。挂载 persona、AGENTS 指令、时间上下文、文件读写 / `apply_patch` / 搜索、PowerShell、skill 加载与调用、后台任务、goal、todo、ask-user、web、present 与 compaction；用于查术语、审校、装配、逆向等需要人机协作的环节。不挂内置 `subagent` / `workflow`，委派只走 task-delegate。
+- **`localmt-batch`（显示名「本地汉化·子代理」）**：`localmt` 派出的子代理用（task-delegate 的 `childPresets` 会把 `localmt` 的子代理切到它）。只保留 `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh`，并用预设内的 `preset-tool-filter` deny 列表隐藏 `llama_*`、task-delegate、web、jobs 等 Host 级工具；不挂 skill、web、goal、todo，也不挂内置 subagent/workflow。
+
+预设内要用 `deny` 隐藏 Host 工具，不要改成 `allow` 去列预设自己的 scoped 工具：预设内 `ctx.tools.getAll()` 只看得见继承来的 Host 工具，`allow` 会和空集取交集，把子代理的工具全部隐藏。后续新增 Host 工具时，把它补进 `presets/localmt/cordis.patch.yml` 的 deny 列表。
 
 preset 本身不实现工具：工具来自 DSH 内置包和 Host 级插件（`llama-service`、`dsh-plugin-task-delegate`）。它也不绑定模型——主会话模型由 DSH 会话设置决定，子代理模型由 `subagent_task` / `task_workflow` 的 `provider` + `model` 决定。安装后在会话里选择「本地汉化」；`localmt-batch` 由 task-delegate 自动选择，通常不用手选。
 
@@ -91,7 +93,7 @@ plugin_manager install_bundle target="<本仓库目录>\presets\localmt"
 
 1. 新开一个 DSH 会话，选择 preset **本地汉化**（id `localmt`）；确认能看到 `llama_status`、`llama_list`、`subagent_task`、`task_workflow` 等工具。
 2. 配好 llama.cpp 与模型 / drafter 后调 `llama_status` / `llama_start`。`llama_start` 会按内置推荐值校验 Qwen4 参数；需要偏离时传 `overrideReason`。
-3. 在会话里派一个 `localmt` 子代理，确认它用的是 `localmt-batch` preset，工具只有 `read` / `write` / `edit` / `glob` / `grep` / `pwsh`。
+3. 在会话里派一个 `localmt` 子代理，确认它用的是 `localmt-batch` preset，工具只有 `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh`。
 4. 三个插件都带离线 smoke test（不需要 DSH 运行）：
 
    ```powershell

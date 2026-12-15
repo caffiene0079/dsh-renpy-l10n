@@ -1,6 +1,10 @@
 // Smoke test for llama_list with a fake Host context.
 import assert from 'node:assert/strict'
 
+// Keep the test offline and deterministic even on a machine with a live server
+// or a populated local GGUF cache.
+process.env.LLAMA_GGUF_ROOTS = ''
+
 const moduleUrl = new URL('../index.js', import.meta.url).href
 const { apply } = await import(moduleUrl)
 
@@ -23,24 +27,24 @@ const list = tools.get('llama_list')
 assert.ok(list !== undefined, 'llama_list is registered')
 console.log('tool registered; keyword param:', list.parameters.properties.keyword.type)
 
-const all = await list.execute({})
+const all = await list.execute({ port: 1 })
 console.log('--- all ---')
-console.log(list.output.render({}, all))
+console.log(list.output.render({ port: 1 }, all))
 assert.ok(all.models.some((model) => model.id.includes('Qwen4')), 'documented Qwen4 row is present')
 assert.ok(all.models.some((model) => model.rows.length > 0), 'at least one model carries a recommendation')
 
-const filtered = await list.execute({ keyword: 'qwen4' })
+const filtered = await list.execute({ keyword: 'qwen4', port: 1 })
 console.log('--- keyword qwen4 ---')
-console.log(list.output.render({ keyword: 'qwen4' }, filtered))
+console.log(list.output.render({ keyword: 'qwen4', port: 1 }, filtered))
 assert.equal(filtered.modelCount, 1, 'keyword narrows to one model')
 assert.match(filtered.models[0].id, /Qwen4/)
 
-const byNote = await list.execute({ keyword: 'mtp' })
+const byNote = await list.execute({ keyword: 'mtp', port: 1 })
 assert.ok(byNote.modelCount >= 1, 'keyword also matches the note text')
 
-const miss = await list.execute({ keyword: 'zzz-not-a-model' })
+const miss = await list.execute({ keyword: 'zzz-not-a-model', port: 1 })
 console.log('--- keyword miss ---')
-console.log(list.output.render({ keyword: 'zzz-not-a-model' }, miss))
+console.log(list.output.render({ keyword: 'zzz-not-a-model', port: 1 }, miss))
 assert.equal(miss.modelCount, 0)
 
 const stopped = await list.execute({ port: 1 })

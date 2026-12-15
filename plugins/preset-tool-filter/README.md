@@ -14,14 +14,21 @@ DSH 的公开口子是 `ctx.tools.restrict({ allow, deny })`：只作用于继�
 
 在 Agent preset 的 `plugins` 里加一行，插件运行在预设的 generation scope；绑这个预设的 agent 通过 scope 父链继承限制，不需要监听 `agent/created`、也不按 preset id 匹配：
 
+预设内**用 `deny` 隐藏 Host 工具**，不要用 `allow` 去列本预设自己的 scoped 工具：
+
 ```yaml
 - id: tool-allowlist
   name: '@local/preset-tool-filter'
   config:
-    allow: [read, write, edit, glob, grep, pwsh]
+    deny:
+      - llama_list
+      - subagent_task
+      - enter_worktree
 ```
 
-`allow` 里列的是“这个 agent 想看到的工具名”。`restrict()` 会跟当前作用域能继承到的工具名取交集：不认识的（预设自己 scoped 挂的）忽略，`read/write/edit/glob/grep/pwsh` 这些在 Host 层 `dsh-base` 也有同名注册所以合法；其余 Host 工具（`llama_*`、task-delegate、web、jobs……）全部隐藏，以后新增的也自动隐藏。
+- 预设内 `ctx.tools.getAll()` 只看得到继承来的工具，看不到同一预设作用域自己挂的 `read/write/edit/apply_patch/glob/grep/pwsh`；`allow` 会跟空集取交集，`restrict({ allow: [] })` 把这些工具连同 Host 工具全部隐藏（实测子代理 `tools=0`）。
+- `deny` 可以预先列出尚未注册的工具，所以插件会把配置里的 deny 名单原样下发给 `restrict`。`llama_*`、task-delegate 这类工具是在子代理创建后才注册的，不能拿“加载那一刻可见的工具”去过滤名单，否则会漏掉它们。
+- 新增 Host 工具时，把它补进预设的 deny 列表。
 
 `localmt-batch` 预设就是这么挂的（`presets/localmt/cordis.patch.yml`）。
 
@@ -32,7 +39,7 @@ profile 的 `dsh.profile.bundles` 加 `@local/preset-tool-filter` 时，在 `age
 ```yaml
 presets:
   localmt-batch:            # preset id
-    allow: [read, write, edit, glob, grep, pwsh]
+    allow: [read, write, edit, apply_patch, glob, grep, pwsh]
     deny: ['subagent_task']
     prefixes: ['llama_']
 ```
@@ -49,10 +56,10 @@ presets:
 
 ## 实测（本地汉化子代理）
 
-没挂白名单时，每个子代理每轮请求都要带上一批用不到的 Host 工具 schema；在早期的参考环境里，固定开销约 25.1K 字符（≈7.9K token），挂上 `localmt-batch` 的白名单后约 14.4K 字符（≈4.6K token）。数字会随 DSH 版本与工具数量变化，但方向上省的就是这部分。
+没挂掩码时，每个子代理每轮请求都要带上一批用不到的 Host 工具 schema；在早期的参考环境里，固定开销约 25.1K 字符（≈7.9K token），用 `localmt-batch` 的 deny 掩码隐藏这些工具后约 14.4K 字符（≈4.6K token）。数字会随 DSH 版本与工具数量变化，但方向上省的就是这部分。
 
 ## 验证与回滚
 
-- 验证：在 `localmt-batch` 子代理里看工具列表，应只有 `read` / `write` / `edit` / `glob` / `grep` / `pwsh`。
-- 回滚：删掉预设里那行 `tool-allowlist`（或改 `allow`），重启；已建的会话保持原样。
+- 验证：在 `localmt-batch` 子代理里看工具列表，应只有 `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh`。
+- 回滚：删掉预设里那行 `tool-allowlist`（或修改 deny 列表），重启；已建的会话保持原样。
 - 测试：`node test/smoke.mjs`（假 ctx，不需要 DSH 运行）。

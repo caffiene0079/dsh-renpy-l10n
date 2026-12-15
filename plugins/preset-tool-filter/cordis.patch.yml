@@ -5,10 +5,10 @@
 # reach every agent and are re-sent on every request. `ctx.tools.restrict()` is
 # the public per-agent mask; this row wires it to preset ids.
 #
-# `allow` is the whitelist form: only the inherited tools named there stay
-# visible; every other Host-level tool is hidden, including ones registered
-# later. A name that is not currently offered is ignored — a preset's own
-# scoped tools are never subject to restrict(), so they stay visible anyway.
+# `allow` is the whitelist form of the legacy Host-level mode: only the
+# inherited tools named there stay visible. The current `localmt-batch` preset
+# hides Host tools inside the preset with `deny`; this row is only active when
+# this bundle is enabled in the profile.
 #
 # Every value below can be overridden from the profile patch layer, which is
 # applied after this bundle layer.
@@ -17,16 +17,15 @@
       name: '@local/preset-tool-filter'
       config:
         presets:
-          # 本地汉化·子代理：白名单 = 只有这 6 个工具（read/write/edit/glob/grep/pwsh）。
-          # 这 6 个由 localmt-batch 预设自己挂载，不在 restrict() 的作用域内；
-          # 白名单在这里的效果是：所有 Host 级工具（llama_*、task-delegate 的 4 个、
-          # load_workspace_dependencies、working_directory……）一个都不给，以后新增的
-          # Host 工具也自动不给，不用再维护黑名单。
+          # Host 层旧规则（兼容用）。当前 localmt-batch 预设已经在预设内用 deny
+          # 掩码隐藏 Host 工具；若 profile 启用了本 bundle 层，这条规则会再挂一层
+          # allow，只保留这些继承来的 Host 工具名。
           localmt-batch:
             allow:
               - read
               - write
               - edit
+              - apply_patch
               - glob
               - grep
               - pwsh

@@ -128,12 +128,13 @@ const denied = (env) => env.restrictions.flatMap((filter) => filter.deny ?? []).
   console.log('ok 9 preset-scoped allow restricts the calling scope')
 }
 
-// 10. preset-scoped deny keeps only names the deployment offers
+// 10. preset-scoped deny passes configured names through, including ones not
+//     offered yet (provider tools are added per Agent after mount)
 {
   const env = makeContext(['llama_start', 'read'])
   apply(env.ctx, { deny: ['llama_start', 'not_a_tool'] })
-  assert.deepEqual(env.scopedRestrictions, [{ deny: ['llama_start'] }])
-  console.log('ok 10 preset-scoped deny drops unoffered names')
+  assert.deepEqual(env.scopedRestrictions, [{ deny: ['llama_start', 'not_a_tool'] }])
+  console.log('ok 10 preset-scoped deny keeps unoffered names for later tools')
 }
 
 console.log('all preset-tool-filter tests passed')

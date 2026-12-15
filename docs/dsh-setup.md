@@ -13,6 +13,15 @@
 
 `localmt` 预设故意不挂内置 `subagent` / `workflow`，子代理一律从 task-delegate 走；skill 文档里说的“派子代理”就是 `subagent_task`。`proofreading-pipeline` 调用子代理时使用 `provider = unsloth-local, model = unsloth/Qwen4-35B-A3B-GGUF`，所以 profile 里要注册这个 provider。
 
+## presets/localmt 做什么
+
+`presets/localmt/` 只有一个 bundle，但里面声明了两个 DSH Agent preset（都在 `presets/localmt/cordis.patch.yml`）：
+
+- **`localmt`（显示名「本地汉化」）**：交互式主会话用。挂载 persona、AGENTS 指令、时间上下文、文件读写 / 搜索、PowerShell、skill 加载与调用、后台任务、goal、todo、ask-user、web、present 与 compaction；用于查术语、审校、装配、逆向等需要人机协作的环节。不挂内置 `subagent` / `workflow`，委派只走 task-delegate。
+- **`localmt-batch`（显示名「本地汉化·子代理」）**：`localmt` 派出的子代理用（task-delegate 的 `childPresets` 会把 `localmt` 的子代理切到它）。只保留 `read` / `write` / `edit` / `glob` / `grep` / `pwsh`，并用预设内的 `preset-tool-filter` 白名单隐藏 `llama_*`、task-delegate、web、jobs 等 Host 级工具；不挂 skill、web、goal、todo，也不挂内置 subagent/workflow。
+
+preset 本身不实现工具：工具来自 DSH 内置包和 Host 级插件（`llama-service`、`dsh-plugin-task-delegate`）。它也不绑定模型——主会话模型由 DSH 会话设置决定，子代理模型由 `subagent_task` / `task_workflow` 的 `provider` + `model` 决定。安装后在会话里选择「本地汉化」；`localmt-batch` 由 task-delegate 自动选择，通常不用手选。
+
 ## 安装
 
 先按 [README](../README.md) 的「安装」把 `skills/*` 复制到 DSH skills 目录，再在 DSH 里安装四个 bundle（插件在前，preset 最后）：

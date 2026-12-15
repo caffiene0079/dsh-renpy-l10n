@@ -1,3 +1,5 @@
+[English](README.en.md) | 简体中文
+
 # DSH 游戏汉化 Skill 套件
 
 面向 **DeepSeek Harness（DSH）** 的一套 Ren'Py 游戏汉化 skill：从拿到游戏到交付可玩中文版，把「反编译 → 场景提取 → 批量翻译 → 术语 → 校对改稿 → 回填 → 字体与语言 → 验收」串成一条每一步都有验收标准的流水线。仓库同时附带让这套流程在 DSH 里运行的 Agent preset 与 Host 插件。

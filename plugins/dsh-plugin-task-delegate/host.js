@@ -29,6 +29,7 @@ const DEFAULTS = {
   toolName: 'delegate_task',
   waitToolName: 'wait_task',
   workflowToolName: 'task_workflow',
+  modelsToolName: 'list_subagent_models',
   timeBudgetMs: 1_800_000,
   minTimeBudgetMs: 30_000,
   maxTimeBudgetMs: 7_200_000,
@@ -43,8 +44,6 @@ const DEFAULTS = {
   denyBuiltinSubagent: false,
   workflowConcurrency: 4,
   maxWorkflowAgents: 32,
-  defaultMaxTokens: 0,
-  maxTokensByProvider: {},
   maxContinuations: 2,
   // Child Agent Preset id: every child this plugin starts composes this preset
   // instead of inheriting the parent's. Empty keeps the inheritance behaviour.
@@ -54,6 +53,9 @@ const DEFAULTS = {
   childPresets: {},
 }
 
+/** Hard ceiling for the total agents one task_workflow invocation may start. */
+const MAX_WORKFLOW_AGENTS = 256
+
 /** Built-in delegation tools this plugin can take over. */
 const BUILTIN_DELEGATION_TOOLS = ['subagent', 'subagent_fork']
 
@@ -62,6 +64,23 @@ function numberOption(value, fallback, min, max) {
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return fallback
   return Math.min(max, Math.max(min, Math.round(parsed)))
+}
+
+/**
+ * Parse the per-call workflow agent cap. Values above the hard ceiling fail
+ * before any workflow/job exists so the caller can split the script instead of
+ * receiving a silent clamp and partial execution.
+ * @param value - the max_agents tool argument.
+ * @param fallback - configured default when the argument is absent.
+ * @returns a safe per-workflow agent ceiling.
+ */
+function workflowAgentsOption(value, fallback) {
+  if (value === undefined || value === null) return fallback
+  const parsed = Number(value)
+  if (Number.isFinite(parsed) && parsed > MAX_WORKFLOW_AGENTS) {
+    throw new Error(`max_agents may not exceed ${MAX_WORKFLOW_AGENTS} (received ${value}); split the script into multiple workflows`)
+  }
+  return numberOption(value, fallback, 1, MAX_WORKFLOW_AGENTS)
 }
 
 function ratioOption(value, fallback) {
@@ -89,23 +108,54 @@ function nameOption(value, fallback) {
 }
 
 /**
- * Preset id the calling Agent was composed from, used to pick a child preset.
- * The session header records it; the preset registry knows it when a restored
- * session predates the header field.
+ * Render the live LLM registrations for model-facing discovery: one line per
+ * provider with the model ids its adapter advertises. A provider whose catalog
+ * fails stays visible with its error so the rest of the listing still helps.
+ * @param llm - the DSH LLM service (listProviders + listModels).
+ * @returns plain text suitable for a tool result.
+ */
+async function renderModelRoutes(llm) {
+  const providers = llm.listProviders()
+  if (providers.length === 0) return 'No LLM providers are registered in this DSH runtime.'
+  const lines = [
+    'Registered LLM routes for subagent_task / task_workflow (pass provider and model together):',
+  ]
+  for (const provider of providers) {
+    let models
+    try {
+      models = await llm.listModels(provider.id)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      lines.push(`${provider.id} — ${provider.name}: (model catalog unavailable: ${message})`)
+      continue
+    }
+    const ids = models.map((model) => model.id)
+    lines.push(ids.length === 0
+      ? `${provider.id} — ${provider.name}: (no advertised models)`
+      : `${provider.id} — ${provider.name}: ${ids.join(', ')}`)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Preset id the calling Agent is currently composed under, used to pick a
+ * child preset. A session can switch presets after creation without rewriting
+ * its initial session header, so the live registry is authoritative. The
+ * header remains as a fallback for deployments without the registry service.
  * @param parent - calling Agent (may be undefined for non-agent callers).
  * @returns the preset id, or undefined when this deployment cannot tell.
  */
 function parentPresetOf(parent) {
   try {
-    const fromSession = parent?.session?.header?.agentPreset ?? parent?.session?.meta?.agentPreset
-    if (typeof fromSession === 'string' && fromSession !== '') return fromSession
-  } catch {
-    /* fall through to the registry */
-  }
-  try {
     const presets = parent?.ctx?.get?.('agentPresets')
     const composed = presets?.composedPreset?.(parent?.ctx)
     if (typeof composed === 'string' && composed !== '') return composed
+  } catch {
+    /* fall through to the session header */
+  }
+  try {
+    const fromSession = parent?.session?.header?.agentPreset ?? parent?.session?.meta?.agentPreset
+    if (typeof fromSession === 'string' && fromSession !== '') return fromSession
   } catch {
     /* unknown: inherit */
   }
@@ -594,16 +644,14 @@ function requestContinuation(ctx, run) {
 async function runContractChild(options) {
   const {
     ctx, subagents, parent, provider, description, budgetMs, signal,
-    softAt, hardAt, graceMs, maxOutputChars, tool, agentOptions, outputSchema, maxTokens, name, cwd, sandbox,
+    softAt, hardAt, graceMs, maxOutputChars, tool, agentOptions, outputSchema, name, cwd, sandbox,
   } = options
   const childPreset = typeof options.presetFor === 'function' ? options.presetFor(parent) : undefined
   // Only a requested sandbox needs a reserved id so the mode event can be
   // matched to this child; otherwise the runtime generates the id as before.
   const reservedChildId = sandbox === undefined ? undefined : randomUUID()
   const releaseSandbox = reservedChildId === undefined ? () => {} : reserveChildSandbox(ctx, reservedChildId, sandbox)
-  const mergedAgentOptions = agentOptions === undefined && maxTokens === undefined
-    ? undefined
-    : { ...agentOptions ?? {}, ...maxTokens === undefined ? {} : { maxTokens } }
+  const mergedAgentOptions = agentOptions === undefined ? undefined : { ...agentOptions }
   const maxDepth = typeof subagents.resolveMaxDepth === 'function' ? subagents.resolveMaxDepth() : undefined
   const prompt = `${contractText({ budgetMs, softAt, hardAt })}${options.prompt}`
   const startedAt = Date.now()
@@ -768,13 +816,10 @@ async function runContractChild(options) {
 async function runWorkflow(options) {
   const {
     ctx, subagents, parent, script, args, budgetMs, concurrency, maxAgents, signal,
-    provider, softAt, hardAt, graceMs, maxOutputChars, tool, onEvent = () => {}, defaultMaxTokens = 0,
-    maxTokensByProvider = {}, maxContinuations = 0, presetFor, workflowSandbox, workflowCwd,
+    provider, softAt, hardAt, graceMs, maxOutputChars, tool, onEvent = () => {},
+    maxContinuations = 0, presetFor, workflowSandbox, workflowCwd,
     compiledScript, scriptName,
   } = options
-  const ceiling = (childProvider) => childProvider !== undefined && maxTokensByProvider[childProvider] !== undefined
-    ? maxTokensByProvider[childProvider]
-    : defaultMaxTokens > 0 ? defaultMaxTokens : undefined
   const started = { count: 0 }
   const logs = []
   let active = 0
@@ -837,7 +882,9 @@ async function runWorkflow(options) {
         throw new Error('agent() requires a non-empty prompt string')
       }
       if (started.count >= maxAgents) {
-        throw new Error(`this workflow already started ${maxAgents} agents; raise max_agents to allow more`)
+        throw new Error(maxAgents >= MAX_WORKFLOW_AGENTS
+          ? `this workflow already started ${maxAgents} agents, the single-workflow maximum; split the work into multiple workflows`
+          : `this workflow already started ${maxAgents} agents; raise max_agents (up to ${MAX_WORKFLOW_AGENTS}) to allow more`)
       }
       if (signal?.aborted) throw new Error('workflow cancelled')
       started.count += 1
@@ -887,9 +934,6 @@ async function runWorkflow(options) {
           agentOptions: childProvider === undefined ? undefined : { provider: childProvider, model: childModel },
           outputSchema: opts?.schema,
           presetFor,
-          maxTokens: typeof opts?.max_tokens === 'number' && Number.isFinite(opts.max_tokens)
-            ? Math.max(1, Math.round(opts.max_tokens))
-            : ceiling(childProvider),
         })
         const header = envelope.split('\n')[0] ?? ''
         note(/^\[[^\]]*\]\s+status=/.test(header)
@@ -971,22 +1015,10 @@ export function apply(ctx, config = {}) {
   const toolName = nameOption(config.toolName, DEFAULTS.toolName)
   const waitToolName = nameOption(config.waitToolName, DEFAULTS.waitToolName)
   const workflowToolName = nameOption(config.workflowToolName, DEFAULTS.workflowToolName)
+  const modelsToolName = nameOption(config.modelsToolName, DEFAULTS.modelsToolName)
   const workflowConcurrency = numberOption(config.workflowConcurrency, DEFAULTS.workflowConcurrency, 1, 16)
-  const maxWorkflowAgents = numberOption(config.maxWorkflowAgents, DEFAULTS.maxWorkflowAgents, 1, 64)
-  const defaultMaxTokens = numberOption(config.defaultMaxTokens, DEFAULTS.defaultMaxTokens, 0, 100_000_000)
+  const maxWorkflowAgents = numberOption(config.maxWorkflowAgents, DEFAULTS.maxWorkflowAgents, 1, MAX_WORKFLOW_AGENTS)
   const maxContinuations = numberOption(config.maxContinuations, DEFAULTS.maxContinuations, 0, 10)
-  // Per-provider ceilings replace the model registry value for that route.
-  // A local llama.cpp deployment clamps the request to the remaining context,
-  // so a very large number means "only the context window stops it".
-  const maxTokensByProvider = config.maxTokensByProvider !== null && typeof config.maxTokensByProvider === 'object'
-    ? Object.fromEntries(Object.entries(config.maxTokensByProvider)
-      .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value > 0)
-      .map(([key, value]) => [key, Math.round(value)]))
-    : {}
-  /** Output ceiling for one child route, or undefined to keep the registry value. */
-  const ceilingFor = (providerName) => providerName !== undefined && maxTokensByProvider[providerName] !== undefined
-    ? maxTokensByProvider[providerName]
-    : defaultMaxTokens > 0 ? defaultMaxTokens : undefined
   const minTimeBudgetMs = numberOption(config.minTimeBudgetMs, DEFAULTS.minTimeBudgetMs, 1_000, DEFAULTS.maxTimeBudgetMs)
   const timeBudgetMs = numberOption(config.timeBudgetMs, DEFAULTS.timeBudgetMs, minTimeBudgetMs, DEFAULTS.maxTimeBudgetMs)
   const graceMs = numberOption(config.graceMs, DEFAULTS.graceMs, DEFAULTS.minGraceMs, DEFAULTS.maxGraceMs)
@@ -1110,15 +1142,11 @@ export function apply(ctx, config = {}) {
           },
           provider: {
             type: 'string',
-            description: 'Child LLM provider id; requires `model`. Omit to inherit your route.',
+            description: `Child LLM provider id; requires \`model\`. Call \`${modelsToolName}\` for the live provider/model ids registered in this DSH runtime. Omit to inherit your route.`,
           },
           model: {
             type: 'string',
-            description: 'Model id within `provider`; requires `provider`.',
-          },
-          max_tokens: {
-            type: 'integer',
-            description: 'Per-request output ceiling for this task. Raise it when one step legitimately writes a large file; omit to use the model registry value.',
+            description: `Model id within \`provider\` (see \`${modelsToolName}\`); requires \`provider\`.`,
           },
         },
         required: ['prompt'],
@@ -1146,18 +1174,9 @@ export function apply(ctx, config = {}) {
         if ((childProvider === undefined) !== (childModel === undefined)) {
           throw new Error('provider and model must be given together, or neither')
         }
-        const requestedMaxTokens = typeof args?.max_tokens === 'number' && Number.isFinite(args.max_tokens)
-          ? Math.max(1, Math.round(args.max_tokens))
-          : undefined
-        // Raise the per-request ceiling unless the caller named one: the model
-        // registry value is a default, not a law for task-delegated children.
-        const childMaxTokens = requestedMaxTokens ?? ceilingFor(childProvider)
-        const childAgentOptions = childProvider === undefined && childMaxTokens === undefined
+        const childAgentOptions = childProvider === undefined
           ? undefined
-          : {
-            ...childProvider === undefined ? {} : { provider: childProvider, model: childModel },
-            ...childMaxTokens === undefined ? {} : { maxTokens: childMaxTokens },
-          }
+          : { provider: childProvider, model: childModel }
         const maxDepth = subagents.resolveMaxDepth()
         const childPreset = presetFor(parent)
         const childName = nameOption(args?.name, undefined)
@@ -1396,7 +1415,8 @@ export function apply(ctx, config = {}) {
     scope.effect(() => scope.tools.register({
       name: workflowToolName,
       description: 'Run a workflow SCRIPT whose every `agent()` call is a task with an explicit wall-clock budget. '
-        + 'Use this tool for scripted fan-out: `agent()` accepts { description, label, name, cwd, sandbox, budget_ms, provider, model, max_tokens, schema } here (provider+model together; schema returns a structured value; `label` is accepted as an alias of `description`; `name` is the child\'s short unique name — lower-case letters, digits and hyphens, at most 32 characters — and defaults to agent-N when omitted; a name already used by an earlier child of yours, finished or cancelled included, gets a -2, -3, ... suffix automatically; `cwd` is the child\'s workspace and, under workspace-write, its write boundary; `sandbox` is read-only | workspace-write | danger-full-access and only fences writes — reads stay unrestricted), and every child composes the preset chosen for it (childPresets) instead of inheriting yours — the built-in `workflow` tool has a different option set and can do neither. '
+        + 'Use this tool for scripted fan-out: `agent()` accepts { description, label, name, cwd, sandbox, budget_ms, provider, model, schema } here (provider+model together; schema returns a structured value; `label` is accepted as an alias of `description`; `name` is the child\'s short unique name — lower-case letters, digits and hyphens, at most 32 characters — and defaults to agent-N when omitted; a name already used by an earlier child of yours, finished or cancelled included, gets a -2, -3, ... suffix automatically; `cwd` is the child\'s workspace and, under workspace-write, its write boundary; `sandbox` is read-only | workspace-write | danger-full-access and only fences writes — reads stay unrestricted), and every child composes the preset chosen for it (childPresets) instead of inheriting yours — the built-in `workflow` tool has a different option set and can do neither. '
+        + `Call \`${modelsToolName}\` when you need the provider/model ids for a specific model (for example a local Qwen4); it lists the routes registered in this DSH runtime. `
         + 'Always pass a short `description` (3-6 words, action + object, e.g. "review dia46 scenes 1-18"): it is the child\'s task-list name, and omitting it falls back to the prompt\'s first line. '
         + '`phase(title)`, `log(message)`, `args`, `parallel(thunks)`, `pipeline(items, ...stages)`. '
         + '`parallel(thunks)` awaits every thunk and resolves a failed one to `null` (its error is logged); check `null` before reading a result. '
@@ -1433,11 +1453,11 @@ export function apply(ctx, config = {}) {
           },
           concurrency: {
             type: 'integer',
-            description: `Maximum agents running at the same time (default ${workflowConcurrency}). It only binds agents started concurrently by \`parallel()\`/\`pipeline()\`; a sequential \`await\` loop stays one at a time. Before calling a local model, check that model service's parallel slots (for llama-service, \`llama_status\` reports \`parallel\`) and keep this at the slot count or the slot count + 1; anything beyond the slots waits server-side and slows every child.`,
+            description: `Maximum agents running at the same time (default ${workflowConcurrency}). It only binds agents started concurrently by \`parallel()\`/\`pipeline()\`; a sequential \`await\` loop stays one at a time. Before calling a local model, check that model service's parallel slots (for the local Basalt service, \`basalt_status\` reports \`maxRunning\`) and keep this at the slot count or the slot count + 1; anything beyond the slots waits server-side and slows every child.`,
           },
           max_agents: {
             type: 'integer',
-            description: `Hard cap on how many agents this script may start (default ${maxWorkflowAgents}).`,
+            description: `Hard cap on how many agents this script may start (default ${maxWorkflowAgents}, maximum ${MAX_WORKFLOW_AGENTS}). A value above the maximum fails before the workflow starts.`,
           },
           cwd: {
             type: 'string',
@@ -1466,7 +1486,7 @@ export function apply(ctx, config = {}) {
         }
         const budgetMs = numberOption(args?.budget_ms, timeBudgetMs, minTimeBudgetMs, DEFAULTS.maxTimeBudgetMs)
         const concurrency = numberOption(args?.concurrency, workflowConcurrency, 1, 16)
-        const maxAgents = numberOption(args?.max_agents, maxWorkflowAgents, 1, 64)
+        const maxAgents = workflowAgentsOption(args?.max_agents, maxWorkflowAgents)
         const description = nameOption(args?.description, `workflow · ${firstLine(script)}`).slice(0, 80)
         const workflowSandbox = sandboxOption(args?.sandbox, undefined)
         const workflowCwd = nameOption(args?.cwd, undefined)
@@ -1516,8 +1536,6 @@ export function apply(ctx, config = {}) {
           graceMs,
           maxOutputChars,
           onEvent,
-          defaultMaxTokens,
-          maxTokensByProvider,
           maxContinuations,
           presetFor,
           workflowSandbox,
@@ -1611,12 +1629,34 @@ export function apply(ctx, config = {}) {
     }), 'task-delegate: workflow tool')
   })
 
+  ctx.inject(['tools', 'llm'], (scope) => {
+    const llm = scope.llm
+    scope.effect(() => scope.tools.register({
+      name: modelsToolName,
+      description: `List the LLM provider ids and model ids currently registered in this DSH runtime. These are the exact values to pass as \`provider\` and \`model\` to \`${toolName}\` or \`${workflowToolName}\` when delegating to a specific model (for example a local Qwen4). Takes no arguments.`,
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      isConcurrencySafe: () => true,
+      async execute() {
+        return renderModelRoutes(llm)
+      },
+    }), 'task-delegate: model route discovery tool')
+  })
+
   if (promptSection) {
     const sectionText = `## Delegated tasks\n\n${toolName} starts one TASK (not one action) and returns immediately; it never blocks you. `
       + `The task carries a wall-clock budget and a HANDOFF contract. Join it with \`${waitToolName}\` only when your next step needs the result now; otherwise end the turn and the runtime delivers its completion notice. `
       + 'Read the envelope\'s first line before anything else: status=completed is a result you may use; any partial-* status means the work is unfinished and you must resume it '
       + '(send_message to the child) or re-delegate with resume_from — never present partial work as done. '
-      + 'Before calling a local model, check that model service\'s parallel slots (for llama-service, `llama_status` reports `parallel`) and set fan-out/concurrency to the slot count or the slot count + 1; work beyond the slots only queues server-side.'
+      + `Call \`${modelsToolName}\` when you need provider/model ids for a child; it lists the LLM routes currently registered in this DSH runtime. `
+      + 'Before calling a local model, check that model service\'s parallel slots (for the local Basalt service, `basalt_status` reports `maxRunning`) and set fan-out/concurrency to the slot count or the slot count + 1; work beyond the slots only queues server-side.'
     ctx.inject(['systemPrompt'], (scope) => {
       scope.effect(() => scope.systemPrompt.section({
         name: 'task-delegate',

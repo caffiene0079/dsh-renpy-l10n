@@ -22,10 +22,8 @@ import re
 import sys
 
 try:
-    import sys as _sys
-    if hasattr(_sys.stdout, 'reconfigure'):
-        _sys.stdout.reconfigure(encoding='utf-8')
-        _sys.stderr.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
 except Exception:
     pass
 

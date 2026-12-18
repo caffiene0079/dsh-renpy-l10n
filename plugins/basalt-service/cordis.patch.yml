@@ -1,0 +1,25 @@
+# Host-side lifecycle tools for the local Basalt OpenAI-compatible server.
+# Basalt's engine/pack/python/key paths live in the row config; replace the
+# placeholder paths below with the paths on your machine.
+- insert:
+    - id: basalt-service
+      name: '@local/basalt-service'
+      config:
+        # Replace <BASALT_ROOT> and adjust the paths to your Basalt layout.
+        enginePath: '<BASALT_ROOT>\engine\bin\basalt.exe'
+        packPath: '<BASALT_ROOT>\models\Qwen4-35B-A3B-NVFP4.basalt'
+        pythonPath: '<BASALT_ROOT>\engine\.venv\Scripts\python.exe'
+        apiKeyFile: '<BASALT_ROOT>\api-key.txt'
+        basaltHome: '<BASALT_ROOT>\home'
+        logDir: '<BASALT_ROOT>\logs'
+        host: 0.0.0.0
+        port: 8088
+        kv: nvfp4
+        contextLength: 524288
+        maxRunning: 1
+        pleIo: direct
+        reasoningBudgetTokens: 4096
+        extraArgs: ''
+        readyTimeoutMs: 180000
+        stopTimeoutMs: 30000
+        exposeApiKey: false

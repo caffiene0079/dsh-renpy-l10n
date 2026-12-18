@@ -2,11 +2,12 @@
 
 把一个**任务**派给子代理：立刻返回、不卡主代理，但要带墙钟预算和收尾契约；要用结果时再用 `wait_task` 显式 join。
 
-## 三个工具，一个契约
+## 四个工具，一个契约
 
 - `subagent_task`：启动即返回（`started task agent-N …`），任务在后台跑，检查点消息照发。
 - `wait_task`：需要结果时才阻塞；`name` 可指名任务，`timeout_ms` 到了就报"还在跑"，**从不取消**。
 - `task_workflow`：脚本编排（`agent/parallel/pipeline/phase/log/args`），每个 `agent()` 都带显式预算。
+- `list_subagent_models`：无参数；列出当前 DSH runtime 注册的 provider id 与 model id，供 `subagent_task` / `task_workflow` 的 `provider` / `model` 使用（例如本地 Qwen4 现在应填 `basalt-local` / `Qwen4-35B-A3B`，但以工具的实时结果为准）。
 
 任务结算时：有人 wait → 直接拿到信封；没人 wait → 由 DSH 的子代理管理器发原生完成通知（`delivery: 'parent'`），本插件不伪造用户消息。
 
@@ -25,15 +26,15 @@ return { done: done.length, total: batches.length }
 ```
 
 - 钩子：`phase(title)`、`log(msg)`、`args`、`agent(prompt, { description, budget_ms, provider, model, schema })`、`parallel(thunks)`、`pipeline(items, ...stages)`；
-- **模型选择**：`agent()` 的 `provider` + `model` 必须成对出现（与内置 workflow 一致），省略则继承父代理路由；`subagent_task` 同样支持这两个参数；
+- **模型选择**：`agent()` 的 `provider` + `model` 必须成对出现（与内置 workflow 一致），省略则继承父代理路由；`subagent_task` 同样支持这两个参数。不知道填什么时先调 `list_subagent_models`，它读的是 DSH 实时注册表，不依赖提示词里写死的名字；
 - **结构化结果**：`schema` 走 `outputSchema`，子代理的 structured 值以 `--- structured ---` 段附在信封后；
 - 每个 `agent()` 返回**任务信封**（首行 `[task_workflow] status=...`），所以脚本能按 `status` 分支，而不是默认成功；
 - **任务标签**：`agent()` 的 description（别名 label，与内置 workflow 同名）就是子代理在任务列表里的名字，写 3–6 个词、动作+对象（例如「翻译 batch 12」）；漏传会回退到 prompt 首行，长 prompt 会截成 48 字垃圾标签。`subagent_task` 同时认这两个键。
 - **沙箱与工作目录**：`subagent_task({ sandbox, cwd })` 和 `task_workflow({ sandbox, cwd })` / `agent(prompt, { sandbox, cwd })` 可以在创建时把子代理限制住：sandbox 取 `read-only` / `workspace-write` / `danger-full-access`，cwd 是子代理工作区（workspace-write 的写入边界）。实现：cwd 直接走 startActivation.cwd；sandbox 因为 start 请求没有该字段，先预留 childId，再在 `agent/created`（首次请求组装之前）给子会话补一条 sandbox/mode 事件。**只围写入，不围读取**。
 - **任务名字**：`subagent_task` 和 `agent()` 都接受 `name`（小写字母、数字、连字符，≤32 字符，lead 保留），规则与内置 subagent 一致；不传时运行时默认 `agent-N`。`name` 用来在 `wait_task` / `stop_task` 和子代理列表里指认这个任务。
 - **批量要 fan-out**：`await parallel(units.map(u => () => agent(promptFor(u), {...})))`（或 `pipeline`）才会真的并发；`for (…) await agent(…)` 是严格串行，`concurrency` 写多少都一样——它只约束 `parallel()`/`pipeline()` 起的那些；
-- 预算：工具参数 `budget_ms` 是默认值，`agent()` 可逐个覆盖；`concurrency` / `max_agents` 限并发与总量（`max_agents` 默认 32；旧默认 8，扇出超过 8 个会被拒）；
-- **本地模型的并发槽位**：扇出到本地模型之前，先看模型服务的并行槽位（llama-service 用 `llama_status` 看 `parallel`），`concurrency` 设成槽位数或槽位数 + 1；超出的子代理只会在服务端排队，不会更快。这条提示已写进 `concurrency` 参数描述和 `Delegated tasks` 系统提示段；
+- 预算：工具参数 `budget_ms` 是默认值，`agent()` 可逐个覆盖；`concurrency` / `max_agents` 限并发与总量（`max_agents` 默认 32、硬上限 256；旧默认 8，扇出超过 8 个会被拒）。传入超过 256 的 `max_agents` 会在创建 workflow 前直接报错，不会静默截断；
+- **本地模型的并发槽位**：扇出到本地模型之前，先看模型服务状态里的并行槽位数（当前 Basalt 看 `basalt_status` 的 `maxRunning`），`concurrency` 设成槽位数或槽位数 + 1；超出的子代理只会在服务端排队，不会更快。这条提示已写进 `concurrency` 参数描述和 `Delegated tasks` 系统提示段；
 - **失败信息**：脚本会在启动后台 job 之前先 `vm.Script` 预编译，语法错直接作为 `task_workflow` 工具错误返回，带 `script line N`、源码行和 caret；运行期脚本错误同样带行号，并附最后 12 条 log；`parallel()` 失败的 thunk 仍然是 `null`（与内置 workflow 一致），但会记一行 `parallel item N failed: ...` 随失败信息一起给出；`agent()` 被中断的文案是 `workflow cancelled (…)`；
 - **子代理名字**：`subagent_task` / `agent()` 的 `name` 在父级唯一；如果同名的子代理以前建过（已结束或已取消也算），会自动加 `-2`、`-3`、… 后缀（总长仍 ≤32），不会因 `DUPLICATE_AGENT_NAME` 让整个 workflow 失败；
 - **一次调用 = 一条后台任务**：`ctx.jobs` 注册 `kind: 'workflow'`，label 取 `description`；`phase` / `log` / 每个 agent 的起止都作为 log 行流进这条任务，结束时用完整汇总做 `result`。取消这条 job 会 abort 所有子代理。
@@ -97,14 +98,14 @@ RESUME: send_message to child <id> to continue it, or call subagent_task again w
 
 ```powershell
 # 在 DSH 里：
-plugin_manager install_bundle target="<本仓库目录>\plugins\dsh-plugin-task-delegate"
+plugin_manager install_bundle target="<repo>\plugins\dsh-plugin-task-delegate"
 ```
 
 或在 **Plugins → Add plugin** 里填这个目录的绝对路径。
 
 ## 配置
 
-见 `cordis.patch.yml`（每一项都有注释）。默认 30 分钟预算、90 秒收尾宽限、步数防呆关闭、工具名 `subagent_task` / `wait_task`。
+见 `cordis.patch.yml`（每一项都有注释）。默认 30 分钟预算、90 秒收尾宽限、步数防呆关闭、工具名 `subagent_task` / `wait_task`。插件不读取、不设置也不覆盖子代理的 `maxTokens`；输出上限一直接由模型路由决定。
 
 ### 子代理的工具列表：`childPresets`
 
@@ -115,14 +116,14 @@ childPresets:
   localmt: localmt-batch     # 本地汉化：33 个工具 → 14 个
 ```
 
-没映射的父 preset 照旧继承；想给所有会话都换，用 `agentPreset: <id>`（没有匹配映射时的兜底）。预设本身用普通的 bundle 声明（见 `presets/localmt/cordis.patch.yml`），插件只负责把 id 传给 `startActivation`。
+没映射的父 preset 照旧继承；想给所有会话都换，用 `agentPreset: <id>`（没有匹配映射时的兜底）。预设本身用普通的 bundle 声明（见 `<repo>\presets\localmt`），插件只负责把 id 传给 `startActivation`。
 
-实测（200 行批、Qwen4 子代理）：工具 schema 33,861 → 17,622 字符，system 6,843 → ~3,300，AGENTS/skill 上下文 8,370 → 4,208，固定开销 49,074 → ~25,100 字符（≈15.3K → ≈7.9K token）。再叠加 `@local/preset-tool-filter` 掩掉 `llama_*` 与本插件的 4 个工具后是 7,390 字符 / ≈14,400 字符 / ≈4.6K token。
+实测（200 行批、Qwen4 子代理）：工具 schema 33,861 → 17,622 字符，system 6,843 → ~3,300，AGENTS/skill 上下文 8,370 → 4,208，固定开销 49,074 → ~25,100 字符（≈15.3K → ≈7.9K token）。再叠加 `@local/preset-tool-filter` 掩掉 `unsloth_*` 与本插件的 5 个工具后是 7,390 字符 / ≈14,400 字符 / ≈4.6K token。
 
 ## 开发与验证
 
 - `host.js` 零依赖，工具用普通对象注册（与 `dsh-plugin-sync-delegate` 同一种写法）；`client.js` 走 `__ModuleLoader__` 的懒加载工厂，只依赖模块表里的 React。
-- `test/smoke.mjs` 用假 ctx 跑 21 项断言：非阻塞启动、`wait_task` join、投递归管理器、超时不取消、三段阶梯 + 宽限中断、内置委派被拒、晚到 join 幂等、子 preset 按父 preset 选择、按作用域隐藏提示段、子代理 name 撞名自动加后缀、脚本文法错预检、parallel 失败原因进入错误信息。`node test/smoke.mjs` 即可，不需要 DSH 运行。
+- `test/smoke.mjs` 用假 ctx 跑 23 项断言：非阻塞启动、`wait_task` join、投递归管理器、超时不取消、三段阶梯 + 宽限中断、内置委派被拒、晚到 join 幂等、子 preset 按父 preset 选择、按作用域隐藏提示段、子代理 name 撞名自动加后缀、脚本文法错预检、parallel 失败原因进入错误信息、`max_agents` 超过 256 前置失败与运行时上限提示。`node test/smoke.mjs` 即可，不需要 DSH 运行。
 - 客户端改动需要刷新页面才生效；Host 半改完把 bundle 关一次再开即可热重载。
 - 已知限制见 `docs/DETAIL.md`：不控制单次 token 上限、交接块依赖模型配合、重启丢内存登记、只支持 `spawn` 后端。
 
@@ -132,6 +133,6 @@ childPresets:
 
 ## 设计来源
 
-- 痛点与四类解法（引擎限思考 / 截断续写 / 显式上报 / 预算分层）见 `docs/DETAIL.md`。
+- 痛点与四类解法（引擎限思考 / 截断续写 / 显式上报 / 预算分层）见同目录上级的调研笔记。
 - 同类先行者：`dsh-plugin-sync-delegate`（超时不取消）、`pi-subagents` 的 `turnBudget`（软上限+宽限+残稿）、`gollem` 的 `TimeBudgetMiddleware`（向模型注入剩余时间）、`pydantic-ai-harness` 的 `SubAgentLimits`（软/硬结果契约）。
 - 本插件相对它们的差异点：**HANDOFF 游标 + 状态词表 + "上游必须处置"的 NEXT/RESUME 行**。

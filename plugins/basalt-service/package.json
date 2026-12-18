@@ -1,0 +1,24 @@
+{
+  "name": "@local/basalt-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Starts, stops, and inspects the local Basalt model server used by local-model agents.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

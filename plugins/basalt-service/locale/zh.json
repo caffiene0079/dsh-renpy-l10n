@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Basalt 本地服务",
+    "description": "管理本地 Basalt（OpenAI 兼容）模型服务的启停与查看，新增四个工具。basalt_status 报告状态、接口地址、已加载模型、上下文、槽位、KV 格式、思考预算、显存、进程、日志路径与最近告警；由其他进程启动的服务会标为 external。basalt_start 按配置启动 Basalt（默认 Qwen4-35B-A3B NVFP4、196608 上下文、2 路、int8 KV、思考预算 4096、端口 8088），等待 /health 显示 loaded 后返回；配置不同的服务正在运行时拒绝替换，除非传 restart: true。basalt_stop 结束启动器树与占用服务端口的进程，并确认端口释放。basalt_logs 返回当前日志尾部（API key 会打码）以及 Basalt 引擎日志路径。插件不自动启动服务；API key 从 apiKeyFile 读取，默认不在工具输出中暴露明文。默认值面向本机 2026-12-16 配置，可在插件配置或单次启动调用中覆盖上下文、槽位、KV、思考预算与端口。日志、current.json 与 current-endpoint.json 位于 logDir。禁用插件只会移除工具，不会停止已在运行的服务。"
+  }
+}

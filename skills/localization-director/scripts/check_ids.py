@@ -2,19 +2,18 @@
 """检查 zh_final 与 scenes 的 id 是否逐行一致；不一致的按位置修复 id。
 
 用法：
-   python check_ids.py --base <项目>            # 只检查、报告
-   python check_ids.py --base <项目> --fix      # 按位置把 id 改回 scenes 的 id
+python check_ids.py --base <项目>            # 只检查、报告
+python check_ids.py --base <项目> --fix      # 按位置把 id 改回 scenes 的 id
 """
 import argparse
 import io
 import os
 import re
+import sys
 
 try:
-    import sys as _sys
-    if hasattr(_sys.stdout, 'reconfigure'):
-        _sys.stdout.reconfigure(encoding='utf-8')
-        _sys.stderr.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
 except Exception:
     pass
 

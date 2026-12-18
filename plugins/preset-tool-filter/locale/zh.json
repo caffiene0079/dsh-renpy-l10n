@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "预设工具与提示词过滤",
+    "description": "对指定 Agent 预设按 allow / allowPrompt 白名单裁剪继承的 Host 工具和 Host 提示标签：未列出的默认隐藏，preset 自己覆盖的标签自动保留。启用本组合包后，在本组合包的插件详情页顶部操作区点击“运行自检”，可实时比较当前 Host 与预设的提示，列出被预设覆盖或会被白名单隐藏的标签；自检不创建 Agent，也不写入日志。自检要求预设的 preset-tool-filter 行配置 presetId。"
+  }
+}

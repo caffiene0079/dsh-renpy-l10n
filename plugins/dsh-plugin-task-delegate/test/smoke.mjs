@@ -32,8 +32,8 @@ function makeContext() {
     on: (name, handler) => { handlers.set(name, handler); return () => handlers.delete(name) },
     get: (name) => name === 'agents' ? { get: () => parentAgent } : undefined,
     inject: (deps, cb) => {
-      if (!deps.includes('tools') || !deps.includes('subagents')) return
-      cb({
+      if (!deps.includes('tools')) return
+      const scope = {
         effect: (fn) => { const off = fn(); return () => off?.() },
         tools: {
           register: (def) => {
@@ -42,7 +42,9 @@ function makeContext() {
             return () => state.tools.delete(def.name)
           },
         },
-        subagents: {
+      }
+      if (deps.includes('subagents')) {
+        scope.subagents = {
           getProvider: () => ({ name: 'spawn' }),
           resolveMaxDepth: () => undefined,
           sendMessage: async (_sender, _target, blocks) => { steers.push(blocks[0].text) },
@@ -51,8 +53,15 @@ function makeContext() {
             state.specs.push(spec)
             return state.activationFactory === undefined ? state.activation : state.activationFactory(spec)
           },
-        },
-      })
+        }
+      }
+      if (deps.includes('llm')) {
+        scope.llm = state.llm ?? {
+          listProviders: () => [],
+          listModels: async () => [],
+        }
+      }
+      cb(scope)
     },
   }
   return { ctx, state, followups, steers, handlers, parentAgent }
@@ -196,7 +205,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 20))
     }),
     dispose: async () => {},
   })
-  apply(env.ctx, { timeBudgetMs: 60000, defaultMaxTokens: 32768 })
+  apply(env.ctx, { timeBudgetMs: 60000 })
   const workflow = env.state.tools.get('task_workflow')
   assert.equal(typeof workflow, 'object', 'task_workflow is registered')
   const output = await workflow.execute({
@@ -214,7 +223,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 20))
   for (const spec of env.state.specs) {
     assert.match(spec.prompt[0].text, /TASK CONTRACT/)
     assert.match(spec.prompt[0].text, /Wall-clock budget: 60s/)
-    assert.equal(spec.agentOptions?.maxTokens, 32768, 'the configured ceiling is applied to every child')
+    assert.equal(spec.agentOptions, undefined, 'the plugin must not override a child maxTokens')
     assert.equal(spec.delivery, 'caller')
   }
   console.log('ok 8 workflow agents carry the contract')
@@ -249,11 +258,11 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 20))
     }),
     dispose: async () => {},
   })
-  apply(env.ctx, { timeBudgetMs: 60000, maxTokensByProvider: { 'unsloth-local': 1_000_000_000 } })
+  apply(env.ctx, { timeBudgetMs: 60000 })
   const output = await env.state.tools.get('task_workflow').execute({
-    script: 'return await agent("hi", { provider: "unsloth-local", model: "test-model", schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } })',
+    script: 'return await agent("hi", { provider: "unsloth-local", model: "coder390", max_tokens: 16384, schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } })',
   }, call)
-  assert.deepEqual(env.state.specs[0].agentOptions, { provider: 'unsloth-local', model: 'test-model', maxTokens: 1_000_000_000 })
+  assert.deepEqual(env.state.specs[0].agentOptions, { provider: 'unsloth-local', model: 'coder390' }, 'max_tokens in the script must not reach the child')
   assert.equal(env.state.specs[0].outputSchema.type, 'object')
   assert.match(output, /--- structured ---/)
   assert.match(output, /ok/)
@@ -345,6 +354,26 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 20))
   const standardCall = { agent: { id: 'lead-1', session: { header: { agentPreset: 'standard' } } }, signal: new AbortController().signal }
   await env.state.tools.get('delegate_task').execute({ prompt: 'fix the build' }, standardCall)
   assert.equal(env.state.specs[1].agentPreset, undefined, 'an unmapped parent keeps the inherited preset')
+  const liveLocalmt = {
+    id: 'lead-1',
+    session: { header: { agentPreset: 'standard' } },
+    ctx: { get: (name) => name === 'agentPresets' ? { composedPreset: () => 'localmt' } : undefined },
+  }
+  await env.state.tools.get('delegate_task').execute(
+    { prompt: 'switched after creation' },
+    { agent: liveLocalmt, signal: new AbortController().signal },
+  )
+  assert.equal(env.state.specs[2].agentPreset, 'localmt-batch', 'the live preset overrides a stale initial header')
+  const liveStandard = {
+    id: 'lead-1',
+    session: { header: { agentPreset: 'localmt' } },
+    ctx: { get: (name) => name === 'agentPresets' ? { composedPreset: () => 'standard' } : undefined },
+  }
+  await env.state.tools.get('delegate_task').execute(
+    { prompt: 'switched back to standard' },
+    { agent: liveStandard, signal: new AbortController().signal },
+  )
+  assert.equal(env.state.specs[3].agentPreset, undefined, 'switching away from localmt drops the trimmed child')
   console.log('ok 13 child preset follows the parent preset')
 }
 
@@ -521,6 +550,114 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 20))
     },
   )
   console.log('ok 21 failed parallel worker reason is included in the failure')
+}
+
+// 22. max_agents above 256 fails tool creation before any background job starts; 256 is accepted
+{
+  let jobStarts = 0
+  const rejected = makeContext()
+  rejected.ctx.get = (name) => name === 'jobs'
+    ? { start: () => { jobStarts += 1; return 'job-1' } }
+    : name === 'agents' ? { get: () => rejected.parentAgent } : undefined
+  apply(rejected.ctx, { timeBudgetMs: 60000 })
+  const parentCall = { agent: { id: 'lead-1', session: { id: 'parent-session' } }, signal: new AbortController().signal }
+  await assert.rejects(
+    () => rejected.state.tools.get('task_workflow').execute({
+      script: 'return await agent("x")',
+      max_agents: 257,
+    }, parentCall),
+    (error) => {
+      assert.match(error.message, /max_agents may not exceed 256/)
+      assert.match(error.message, /received 257/)
+      return true
+    },
+  )
+  assert.equal(rejected.state.specs.length, 0, 'no child starts for an over-limit max_agents')
+  assert.equal(jobStarts, 0, 'the over-limit call creates no background workflow job')
+  const accepted = makeContext()
+  apply(accepted.ctx, { timeBudgetMs: 60000 })
+  const output = await accepted.state.tools.get('task_workflow').execute({
+    script: 'return 1',
+    max_agents: 256,
+  }, call)
+  assert.match(output, /^\[task_workflow\] status=completed agents=0/)
+  console.log('ok 22 max_agents over 256 fails before the workflow starts; 256 is accepted')
+}
+
+// 23. when a workflow hits a cap below 256, the runtime advice points at the 256 ceiling
+{
+  const env = makeContext()
+  env.state.activationFactory = () => ({
+    childId: 'child-cap',
+    name: 'agent-cap',
+    result: Promise.resolve({ output: [{ type: 'text', text: 'ok' }], stopReason: 'completed' }),
+    dispose: async () => {},
+  })
+  apply(env.ctx, { timeBudgetMs: 60000, maxWorkflowAgents: 1 })
+  await assert.rejects(
+    () => env.state.tools.get('task_workflow').execute({
+      script: 'await agent("one"); await agent("two"); return 1',
+    }, call),
+    (error) => {
+      assert.match(error.message, /raise max_agents \(up to 256\) to allow more/)
+      return true
+    },
+  )
+  assert.equal(env.state.specs.length, 1, 'the second agent() is refused, the first one ran')
+  console.log('ok 23 runtime cap below 256 points at the max_agents ceiling')
+}
+
+// 24. legacy maxTokens config and per-call max_tokens cannot override the model route
+{
+  const env = makeContext()
+  env.state.activationFactory = () => ({
+    childId: 'child-mt',
+    name: 'agent-mt',
+    result: Promise.resolve({ output: [{ type: 'text', text: 'ok' }], stopReason: 'completed' }),
+    dispose: async () => {},
+  })
+  apply(env.ctx, {
+    timeBudgetMs: 60000,
+    defaultMaxTokens: 32768,
+    maxTokensByProvider: { 'unsloth-local': 65536 },
+  })
+  await env.state.tools.get('delegate_task').execute({
+    prompt: 'hi',
+    provider: 'unsloth-local',
+    model: 'coder390',
+    max_tokens: 16384,
+  }, call)
+  assert.deepEqual(
+    env.state.specs[0].agentOptions,
+    { provider: 'unsloth-local', model: 'coder390' },
+    'removed maxTokens config and per-call max_tokens must not reach the child',
+  )
+  console.log('ok 24 plugin never overrides the child maxTokens')
+}
+
+// 25. list_subagent_models exposes the live provider/model ids for delegation
+{
+  const env = makeContext()
+  env.state.llm = {
+    listProviders: () => [
+      { id: 'basalt-local', name: 'Basalt local (8088)' },
+      { id: 'broken-provider', name: 'Broken provider' },
+      { id: 'deepseek-official', name: 'DeepSeek' },
+    ],
+    listModels: async (provider) => {
+      if (provider === 'basalt-local') return [{ id: 'Qwen4-35B-A3B', name: 'Qwen4-35B-A3B NVFP4' }]
+      if (provider === 'deepseek-official') return [{ id: 'deepseek-flash', name: 'DeepSeek Flash' }]
+      throw new Error('catalog offline')
+    },
+  }
+  apply(env.ctx, { timeBudgetMs: 60000 })
+  const discovery = env.state.tools.get('list_subagent_models')
+  assert.ok(discovery, 'the model-route discovery tool is registered')
+  const text = await discovery.execute({}, call)
+  assert.match(text, /basalt-local — Basalt local \(8088\): Qwen4-35B-A3B/, 'the local Qwen4 route is discoverable')
+  assert.match(text, /broken-provider — Broken provider: \(model catalog unavailable: catalog offline\)/, 'a failing catalog does not hide the other providers')
+  assert.match(text, /deepseek-official — DeepSeek: deepseek-flash/, 'later providers are still listed')
+  console.log('ok 25 list_subagent_models reports registered provider/model ids')
 }
 
 console.log('all smoke tests passed')

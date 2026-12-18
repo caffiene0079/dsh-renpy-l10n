@@ -23,16 +23,6 @@
         # Optional guard against "busy but not progressing": warn once after
         # this many steps. 0 disables it.
         maxSteps: 0
-        # Per-request output ceiling for every child this plugin starts.
-        # 0 = do NOT impose one: the child inherits exactly what its model
-        # registry allows, and this plugin adds no second cap of its own.
-        # Set a positive number only to raise that registry value for one
-        # model family; pass `max_tokens` per call for a one-off override.
-        defaultMaxTokens: 0
-        # Do NOT raise a provider ceiling to "unlimited": the compaction point
-        # is min(ratio*ctx, ctx - maxTokens - headroom), so an oversized value
-        # silently disables compaction and the task dies at the context wall.
-        maxTokensByProvider: {}
         # When a child is cut by the per-request output limit, continue it this
         # many times (fresh child, previous tail quoted back) before reporting
         # partial-truncated. 0 disables continuation.
@@ -50,7 +40,7 @@
         # (and the prompt sections they bring) out of every batch child; other
         # sessions keep inheriting the parent's preset.
         # 本地汉化（localmt）派出去的子代理用 localmt-batch：read / write / edit /
-        # apply_patch / glob / grep / pwsh 七个工具；子预设里的 deny 掩码会隐藏
-        # llama_*、本插件自身等 Host 级工具，固定开销 ~15.3K → ~4.6K token。
+        # glob / grep / pwsh，33 个工具降到 14 个；preset-tool-filter 再掩掉
+        # unsloth_* 与本插件的 5 个工具后是 6 个，固定开销 ~15.3K → ~4.6K token。
         childPresets:
           localmt: localmt-batch

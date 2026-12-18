@@ -120,12 +120,12 @@ imagebutton:
 
 ## 8. 字体也在归档里
 
-`fonts.rpa` 里的字体是拉丁字体（实例：15 个字体里 `LatinSans_Bold/Black` 的 CJK 覆盖率为 0；`Display1.ttf` 6,713、`Display2.TTF` 7,933，都是残子集，不能当主字体）。
+`fonts.rpa` 里的字体是拉丁字体（实例：15 个字体里 `MinervaModern_Bold/Black` 的 CJK 覆盖率为 0；`Naruto.ttf` 6,713、`Pokemon_Dialogue.TTF` 7,933，都是残子集，不能当主字体）。
 
 做法：把 CJK 字体作为 loose 文件放进 `game/fonts/`，再用 `config.font_replacement_map` 全量映射（见 `SKILL.md` §7）。注意映射要同时覆盖：
 
 - `renpy.list_files()` 里所有 `.ttf/.otf`（含 `fonts.rpa` 内与 `renpy/common` 内的）；
-- 源码里以**裸文件名**引用的字体（`font "GameTitle.ttf"` 这种，没有 `fonts/` 前缀）。
+- 源码里以**裸文件名**引用的字体（`font "Danganronpa.ttf"` 这种，没有 `fonts/` 前缀）。
 
 实盘 125 个映射键（15 字体 × bold × italic）覆盖全部取字形路径，包括 `renpy.input` 用的那个样式。
 
@@ -146,11 +146,15 @@ game\
 
 打包轨道上 `images.rpa` 动辄 8–9 GB，用户要的是「点开即玩」，不是「把 10 个 rpy 拖进 game\」：
 
+交付目录不预设：完成后统一询问用户成品放哪。示例：
+
 ```
-<工作目录>\
-  Game-1.0-pc\            原版，只读，不删不改
-  Game-1.0-pc-zhCN\       新建：robocopy 全量拷贝 + 补丁装好 ← 用户双击这里
-  Game-1.0-pc-original.zip  原版备份（tar -a -c -f，2–3 min）
+<原版父目录>\
+  Game-1.0-pc\              原版，只读，不删不改
+  Game-1.0-pc-original.zip  原版备份（tar -a -c -f，2–3 min），放原版目录旁
+
+<交付目录>\                  ← 交付目录（示例：先问用户）
+  Game-1.0-pc-zhCN\         新建：robocopy 全量拷贝 + 补丁装好 ← 用户双击这里
 ```
 
 - **`images.rpa` 必须真拷贝**：符号链接省空间，但用户删原版后新目录立刻废掉（`(Get-Item $f).LinkType` 应为空）。

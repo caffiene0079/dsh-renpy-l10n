@@ -1,12 +1,37 @@
 {
   "name": "@local/preset-tool-filter",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
-  "license": "MIT",
   "type": "module",
+  "description": "Filters inherited Host tools and prompt tags for chosen Agent presets, with an on-demand self-check on the plugin detail page.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-locale"
+      ]
     }
   }
 }

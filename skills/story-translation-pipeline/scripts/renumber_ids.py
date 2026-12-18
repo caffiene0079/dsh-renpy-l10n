@@ -10,19 +10,12 @@ import io
 import os
 import re
 
-try:
-    import sys as _sys
-    if hasattr(_sys.stdout, 'reconfigure'):
-        _sys.stdout.reconfigure(encoding='utf-8')
-        _sys.stderr.reconfigure(encoding='utf-8')
-except Exception:
-    pass
-
+# Ren'Py 原型：请设 RENPY_PROJECT 为项目根；或在该项目根目录运行。
 _ap = argparse.ArgumentParser(description='引擎 id → 每幕从 1 开始的数字 id')
-_ap.add_argument('--base', required=True, help='项目目录（含 scenes/、zh/）')
+_ap.add_argument('--base', default=os.environ.get('RENPY_PROJECT', '.'),
+                 help='项目目录（默认 $RENPY_PROJECT 或当前目录）')
 _ap.add_argument('--out', default='', help='输出目录，默认 <base>/work')
 _args = _ap.parse_args()
-
 BASE = os.path.abspath(_args.base)
 OUT = os.path.abspath(_args.out) if _args.out else os.path.join(BASE, 'work')
 LINE = re.compile(r'^\[([^\]]+)\]\s*(.*?)｜(.*?)｜(.*)$')

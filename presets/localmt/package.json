@@ -2,7 +2,6 @@
   "name": "@local/dsh-localmt-preset",
   "version": "1.0.0",
   "private": true,
-  "license": "MIT",
   "type": "module",
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
 }

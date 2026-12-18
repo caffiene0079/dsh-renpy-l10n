@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Basalt local service",
+    "description": "Starts, stops, and inspects the local Basalt OpenAI-compatible model server, and adds four tools. basalt_status reports state, endpoint URL, loaded model, context, slots, KV format, reasoning budget, GPU memory, process, log path, and recent warnings; a server started outside this Host process is marked external. basalt_start launches Basalt with the configured engine and pack (defaults: Qwen4-35B-A3B NVFP4, 196608 context, 2 slots, int8 KV, 4096-token thinking budget, port 8088), waits for /health to report loaded, and refuses to replace a differently configured server unless restart is true. basalt_stop ends the launcher tree and any process holding the service port, then confirms the port is free. basalt_logs returns the current log tail with API keys redacted and the Basalt engine log path. The plugin does not start the server automatically; the API key is read from apiKeyFile and is not exposed in tool output by default. Defaults target this machine's 2026-12-16 configuration and can be overridden in the plugin config or per start call for context, slots, KV, thinking budget, and port. Logs, current.json, and current-endpoint.json live in logDir. Disabling the bundle removes the tools but leaves a running server alone."
+  }
+}

@@ -7,8 +7,8 @@
   python scene_number.py check   --file scene.numbered.md [--ref scene.md]
   # check = 给模型用的：一眼看当前文档编号有没有断号、重号、串行
 
-为什么：引擎 id 又长又怪（dia17_ab12cd34_67c5a69e），模型会自作主张
-“纠正”它——实际发生过的案例：某次改稿子代理把 9 行的 id 改成了别的 id，回填就会错位。
+为什么：引擎 id 又长又怪（demo_scene_line_67c5a69e），模型会自作主张
+“纠正”它——实际发生过的案例：附加润色子代理把 9 行的 id 改成了别的 id，回填就会错位。
 数字 id 短、模型不会碰；真要碰也一眼看得出来。
 """
 import argparse

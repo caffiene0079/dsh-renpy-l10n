@@ -6,6 +6,7 @@
 
 - `subagent_task`：**立刻返回**，不卡主代理。子代理收到的任务前面带一段 `TASK CONTRACT`——预算秒数、70% / 90% / 100% 三档检查点指令、必须用 `HANDOFF` 块收尾。
 - `wait_task`：**你要结果时才等**。可指名某个任务（`agent-N` 或会话 id），可给 `timeout_ms`；等超时只说明"还在跑"，**不会取消任务**。
+- `list_subagent_models`：**实时路由发现**。无参数；从 DSH 的 LLM 服务列出当前注册的 provider id 和各自公布的 model id，供 `subagent_task` / `task_workflow` 的 `provider` / `model` 使用（例如本地 Qwen4 为 `basalt-local` / `Qwen4-35B-A3B`）。单个 provider 的模型目录失败时只在该行带上错误，其它 provider 照常列出。
 - 任务结算时：有人在等 → 直接把信封交给他；没人等 → **由 DSH 的子代理管理器自己发完成通知**（走 `delivery: 'parent'` 的原生通道），本插件绝不伪造一条用户消息塞进父代理收件箱。
 - 到 70% 提醒"收敛，别再探索"；90% "停止探索，收尾"；100% "不许再调工具，只写交接"；再给一个宽限窗口（默认 90 秒）让它写完才中断。
 
@@ -44,7 +45,8 @@
 | `maxOutputChars` | 12000 | 返回文本里残稿的截断长度 |
 | `toolName` / `provider` | `subagent_task` / `spawn` | 工具名与子代理后端 |
 | `workflowToolName` | `task_workflow` | 脚本编排工具名（每 `agent()` 走任务契约） |
-| `workflowConcurrency` / `maxWorkflowAgents` | 4 / 8 | 同时运行的 agent 上限、单个脚本能派的总数 |
+| `modelsToolName` | `list_subagent_models` | 实时路由发现工具名；若与其它来源的 `list_subagent_models` 重名可改名 |
+| `workflowConcurrency` / `maxWorkflowAgents` | 4 / 32 | 同时运行的 agent 上限、单个脚本能派的总数；工具参数 `max_agents` 硬上限 256，超过会在创建 workflow 前报错 |
 | `promptSection` | true | 是否写一段系统提示教模型读状态行 |
 | `denyBuiltinSubagent` | true（本 profile） | 硬拒内置 `subagent` / `subagent_fork`，把模型引导到 `subagent_task` |
 
@@ -62,7 +64,7 @@
 
 ## 边界与已知限制
 
-- **不控制单次请求的 token 上限**。子代理的 `maxTokens` 仍由模型登记值/父代理决定；撞上它时本插件只能如实报告为 `partial-truncated`，不能替你抬高（那会压掉上下文）。
+- **不控制单次请求的 token 上限**。本插件不读取、不设置也不覆盖子代理的 `maxTokens`，该值始终由 DSH 的模型路由解析；撞上它时本插件只能如实报告为 `partial-truncated`，不能替你抬高（那会压掉上下文）。
 - **交接块依赖子代理配合**。模型没写 `HANDOFF` 时状态是 `handoff.status=absent`，插件不会伪造 `resume_from`。
 - **步数防呆只提醒不杀**。硬杀步数会让"正在写大文件"这种正常长步被误判。
 - **超时后不取消**。这是故意的：慢子代理继续干，完成通知由子代理管理器发出；只有工具调用被取消、或宽限用尽才中断。
@@ -74,6 +76,7 @@
 安装后在**新会话**里让模型派一个明确的小任务（例如"数三个文件的字数并给出 HANDOFF 块"），检查：
 
 1. 工具列表里出现 `subagent_task`；
-2. 返回第一行是 `[subagent_task] status=...`；
-3. 把 `time_budget_ms` 设成 30000（最小值）再派一次，观察 70% / 90% 是否收到检查点（子代理的后续回复里会体现"收敛/收尾"行为）；
-4. 故意让任务做不完，确认 `status=partial-*` 且带 `RESUME:` 行。
+2. 调用 `list_subagent_models`（无参数）能看到当前本地 Qwen4 的 provider id 与 model id；
+3. 返回第一行是 `[subagent_task] status=...`；
+4. 把 `time_budget_ms` 设成 30000（最小值）再派一次，观察 70% / 90% 是否收到检查点（子代理的后续回复里会体现"收敛/收尾"行为）；
+5. 故意让任务做不完，确认 `status=partial-*` 且带 `RESUME:` 行。

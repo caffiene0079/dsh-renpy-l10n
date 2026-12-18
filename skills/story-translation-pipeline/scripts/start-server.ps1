@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   起 Index-Translate-Omni 35B-A3B 的 llama-server（本机实测配置）。
 
@@ -12,14 +12,17 @@
   开不大不是 KV 的问题，是权重 21.17GB 本身就占满了 24GB 卡。
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File start-server.ps1 -Model '<模型目录>\Index-Translate-omni-35B.Q4_K_M.gguf'
-  powershell -ExecutionPolicy Bypass -File start-server.ps1 -Model '<模型目录>\Index-Translate-omni-35B.Q4_K_M.gguf' -CpuMoe 3 -Ctx 16384 -Parallel 2
+  pwsh -File start-server.ps1 -Model '<模型目录>\Index-Translate-omni-35B.Q4_K_M.gguf'
+  pwsh -File start-server.ps1 -Model '<模型目录>\Index-Translate-omni-35B.Q4_K_M.gguf' -CpuMoe 3 -Ctx 65536 -Parallel 2
+  # Windows PowerShell 5.1 读取无 BOM 的中文 UTF-8 脚本会解析乱码；请用 pwsh 7，
+  # 或先将此文件存为 UTF-8 BOM。另：-Ctx 是服务器总上下文，每槽=-Ctx/-Parallel，
+  # 以服务端日志 n_ctx_slot 为准（65536 x 2 → 每槽 32768）。
 #>
 param(
   [Parameter(Mandatory = $true)]
   [string]$Model,
   [int]$Port      = 8906,
-  [int]$Ctx       = 16384,   # 16384 = 推荐上限（官方评测口径），别再往上加
+  [int]$Ctx       = 16384,   # 总上下文（不是每槽）；带 --parallel P 时每槽=Ctx/P
   [int]$Parallel  = 2,
   [int]$CpuMoe    = 6,
   [int]$Threads   = 8,
@@ -30,7 +33,7 @@ $ErrorActionPreference = 'Stop'
 $srv = Join-Path $env:USERPROFILE '.unsloth\llama.cpp\build\bin\Release\llama-server.exe'
 
 if (-not (Test-Path -LiteralPath $srv))  { throw "找不到 llama-server: $srv" }
-if (-not (Test-Path -LiteralPath $Model)) { throw "找不到模型: $Model（先按 README 的「模型」一节下载）" }
+if (-not (Test-Path -LiteralPath $Model)) { throw "找不到模型: $Model（先准备 GGUF 并传 -Model <路径>；本 skill 不附模型下载脚本）" }
 
 # 端口被占就报清楚，绝不按名字批量杀进程
 $busy = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue

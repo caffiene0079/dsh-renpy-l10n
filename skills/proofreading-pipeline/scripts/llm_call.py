@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """直连本地 llama-server，不经过任何代理。
 
-为什么：代理（unsloth / studio 之类）会在每次请求里多塞约 1,000 token 的无关工具 schema，
-还会自己发起 web_search；实测单场从 1.0 秒涨到 74.8 秒，输出格式也容易被打断。
+为什么：代理（unsloth / studio 之类）会在每次请求里注入工具 schema、开思考、甚至自己发起
+web_search，实测 prompt 从 895 涨到 6510、单场从 1.0 秒涨到 74.8 秒。
 
 用法：
   python llm_call.py --prompt-file proofread.md --input scene.md [--max-tokens 3072] [--out result.txt]

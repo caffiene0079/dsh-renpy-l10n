@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Preset tool and prompt filter",
+    "description": "Filters inherited Host tools and Host prompt tags for chosen agent presets with allow and allowPrompt whitelists: unlisted entries are hidden and tags the preset itself overrides are preserved. After enabling this bundle, open its plugin detail page and click \"Run self-check\" in the header actions to compare the current Host and preset prompts; the check lists overridden and hidden tags, creates no Agent, and writes no log. The self-check needs preset rows configured with presetId."
+  }
+}

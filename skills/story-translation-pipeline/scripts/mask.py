@@ -20,11 +20,16 @@ unmask 只认映射表，不要按编号猜内容；模型把 {v1} 抄成 {v0} �
   span        <span translate="no">…</span>
   url         https://…
   path        foo/bar.png  a\\b.rpy
+  rpgmaker    RPG Maker MV/MZ 控制符（如变量/名字/颜色/字号/媒体控制标记）和
+              显示标签（如 center / Auto Height / Choice Width 等）；按项目需要
+              显式加进 --protect，例如 --protect "span,renpy_tag,var,url,path,rpgmaker"
 
 用法：
   python mask.py mask   --in scene.md --out scene.masked.md --map scene.map.json
   python mask.py unmask --in scene.zh.md --out scene.final.md --map scene.map.json
   python mask.py check  --in scene.zh.md --map scene.map.json
+
+一次只处理一个 .md；没有目录模式。整目录请逐文件循环（见 model-routing/references/index-mt-pipeline.md）。
 """
 import argparse
 import io
@@ -49,6 +54,8 @@ PROTECTORS = {
     'action': re.compile(r'\*[^*\n]{1,60}\*'),
     'url': re.compile(r'https?://[^\s<>"]+'),
     'path': re.compile(r'[\w./\\-]+\.(?:png|jpg|jpeg|webp|ogg|mp3|rpy|rpyc|ttf|otf)\b'),
+    # RPG Maker 控制符是显示格式/变量，不能交给模型翻译。保留整个控制 token。
+    'rpgmaker': re.compile(r'\\(?:[A-Za-z]+)(?:\d+)?(?:\[[^\]\n]+\])?|\\[^A-Za-z0-9\s]|<[^<>\n]{1,80}>'),
 }
 DEFAULT_KINDS = 'span,renpy_tag,var,url,path'   # action 不默认：*叹气* 的内容要翻译，只留星号
 TOKEN = r'\{v(\d+)\}'
@@ -83,7 +90,7 @@ def protect_text(text, rx, mapping):
 def process_file(path, fn, column=None):
     """逐行处理；column=None 处理整行，1/2/3 表示只处理 ｜ 分隔的第 N 段。"""
     out_lines = []
-    with io.open(path, encoding='utf-8') as fh:
+    with io.open(path, encoding='utf-8-sig') as fh:
         for line in fh:
             line = line.rstrip('\n')
             m = LINE_RE.match(line)

@@ -6,7 +6,7 @@
   python check_zh.py --dir scenes/            # 整个目录
 
 输入格式（一行一条）：
-  [12345] Alice｜EN: Hurry, [player_name].｜ZH: 快点，[player_name]。
+  [12345] 角色A｜EN: Hurry, [player_name].｜ZH: 快点，[player_name]。
 
 查四类格式问题：
   1. 标签不一致 —— {...} 标签、[...] 占位符缺失；*动作/强调* 只比组数（内容照常翻译）
@@ -68,7 +68,7 @@ def check_line(en, zh):
 
 def run_file(path):
     rows, seen = [], set()
-    for line in io.open(path, encoding='utf-8'):
+    for line in io.open(path, encoding='utf-8-sig'):
         m = LINE.match(line.rstrip('\n'))
         if not m:
             continue
@@ -99,6 +99,10 @@ def main():
     for f in files:
         rows, n = run_file(f)
         total += len(rows)
+        if n == 0:
+            total += 1
+            print('== %s（0 行匹配：格式不符或空文件）' % os.path.basename(f))
+            continue
         head = '== %s（%d 行' % (os.path.basename(f), n)
         if a.expect and n != a.expect:
             head += '，应为 %d' % a.expect

@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "llama.cpp 本地服务",
-    "description": "管理本地 llama.cpp 模型服务的启停与查看，供跑本地模型的 agent 与子 agent 使用，新增五个工具。llama_status 报告状态、接口地址、已加载模型与上下文、显存占用、打码的 API key，并把不是本进程启动的服务标为 external。llama_start 按配置的模型、量化、上下文与 llama.cpp 参数直接执行 `llama-server`，等到 /v1/models 可访问才返回；若已有不同配置的服务在跑则拒绝替换，除非传 restart: true。llama_stop 结束启动器、其 llama-server 子进程以及占用服务端口的进程，并确认端口已释放。llama_logs 返回日志尾部，自动打码 API key。llama_list 列出本机可服务的模型及各自的推荐启动参数，合并实时 /v1/models 目录与文档化配置，支持 keyword 过滤。默认参数面向 Qwen4-35B-A3B UD-IQ3_XXS、196608 上下文（2 槽 × 96K）、端口 8899，带 -ngl -1 --fit off、DFlash2 投机（配置了 drafter 时生效，Q4_K_M，n=7）、q8_0 KV 缓存与思考预算 1024；模型、量化、上下文、端口与附加参数可在插件配置或单次调用中覆盖。模型加载超过等待上限时，start 返回 starting，用 status 继续轮询。日志与接口记录（base URL、API key、模型）位于 <DSH_HOME>/logs/llama-service。禁用插件只会移除工具，不会停止已在运行的服务。"
-  }
-}

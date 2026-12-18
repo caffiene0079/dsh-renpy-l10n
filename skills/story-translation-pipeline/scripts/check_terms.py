@@ -1,25 +1,27 @@
 # -*- coding: utf-8 -*-
 """机械扫一遍：按术语表检查译文有没有按统一译名走。
 
-用法：
-  python check_terms.py --terms terms.tsv --zh zh/ [--limit 20]
+用法（只做诊断，不生成 final_zh_terms）：
+  python check_terms.py --terms terms.tsv --zh <含三段式 .md 的场景目录> [--limit 20]
+
+输入必须是三段式 `.md`（`[id] 谁｜EN: …｜ZH: …` 或 `[id] 谁｜EN｜ZH`）。
+`--zh` 传 `final_zh.tsv` 这类 TSV 会被拒绝；本脚本不写 final_zh_terms.tsv。
 
 判据：某行英文里出现了术语 en，该行译文的 ZH 里就应该出现对应的 zh。
       没出现 → 可能漏译/换了说法；全库统计该 en 的译法分布。
 
 输出：
-  控制台摘要 + <terms>_check.tsv（en / zh / 命中行 / 缺译行 / 疑似变体）
+  控制台摘要 + <terms>_check.tsv（en / zh / 命中行 / 缺译行 / 疑似变体），供 lead 看 worklist。
 """
 import argparse
 import io
 import os
 import re
+import sys
 
 try:
-    import sys as _sys
-    if hasattr(_sys.stdout, 'reconfigure'):
-        _sys.stdout.reconfigure(encoding='utf-8')
-        _sys.stderr.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
 except Exception:
     pass
 
@@ -32,22 +34,36 @@ def main():
     a = ap.parse_args()
 
     terms = []
-    for i, line in enumerate(io.open(a.terms, encoding='utf-8')):
+    for i, line in enumerate(io.open(a.terms, encoding='utf-8-sig')):
         if i == 0:
             continue
         f = line.rstrip('\n').split('\t')
         if len(f) >= 2 and f[0].strip() and f[1].strip():
             terms.append((f[0].strip(), f[1].strip()))
 
+    # 只读三段式 .md；目录或单文件都可以。TSV final 不是本工具的输入。
+    if os.path.isdir(a.zh):
+        files = [os.path.join(a.zh, fn) for fn in sorted(os.listdir(a.zh)) if fn.endswith('.md')]
+    elif os.path.isfile(a.zh) and a.zh.endswith('.md'):
+        files = [a.zh]
+    else:
+        print('check_terms 只接受含三段式 .md 的目录或单个 .md，不接受 TSV：%s' % a.zh, file=sys.stderr)
+        return 2
+    if not files:
+        print('check_terms：目录里没有 .md，拒绝给出“0 处问题”的假通过：%s' % a.zh, file=sys.stderr)
+        return 2
+
     # 读全部译文
     rows = []
-    for fn in sorted(os.listdir(a.zh)):
-        if not fn.endswith('.md'):
-            continue
-        for line in io.open(os.path.join(a.zh, fn), encoding='utf-8'):
+    for path in files:
+        fn = os.path.basename(path)
+        for line in io.open(path, encoding='utf-8-sig'):
             parts = line.rstrip('\n').split('｜')
             if len(parts) >= 3:
                 rows.append((fn, parts[0][1:parts[0].index(']')], parts[1], parts[2]))
+    if not rows:
+        print('check_terms：没有解析到任何三段式行，拒绝给出“0 处问题”的假通过：%s' % a.zh, file=sys.stderr)
+        return 2
 
     out = []
     for en, zh in terms:
@@ -75,7 +91,9 @@ def main():
     print('\n术语 %d 条｜命中行合计 %d｜未按表译 %d 行'
           % (len(out), sum(r[2] for r in out), bad_total))
     print('明细 →', p)
+    print('注意：本工具只做术语诊断；final_zh_terms.tsv 由术语归一/审计脚本应用后生成。')
+    return 0 if bad_total == 0 else 1
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

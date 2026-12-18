@@ -15,6 +15,9 @@
   A) 目录：*.md，首行 `# 标题`，正文 `[id] 说话人｜英文` 或 `[id] 说话人｜英文｜参考中文`
   B) 单个 .tsv：表头含 id / speaker / en / zh（zh 可空）
 
+送模型时每批按位置重新编号 [1..N]；译文按行位置写回原文件的原 [id]，不依赖模型回传全局 id。
+行数必须一致。`.md` 文件名必须以数字开头；否则跳过并警告，0 个可译文件会非零退出。
+
 输出：
   <out>/<原文件名>.md   同格式，追加译文：`[id] 说话人｜英文｜译文`
   <out>/_all.csv        汇总：id, speaker, scene, en, zh, hyp
@@ -41,7 +44,7 @@ except Exception:
 
 SYS_DEFAULT = "你是游戏本地化译者，擅长把英文对白译成自然、口语化的简体中文。"
 
-GLOSS = ''      # 术语对照串，形如 "Alice→爱丽丝、Bob→鲍勃"
+GLOSS = ''      # 术语对照串，形如 "角色A→甲、角色B→乙"
 SPEAKERS = {}   # 说话人变量 → 完整人名（m→主角，空→旁白）
 ECHO = re.compile(r'^\[\d+\]\s*(?:[^｜]{1,12}｜\s*)?')   # 模型回吐的 "[n]" 或 "[n] 人名｜"
 NOTES = []      # 【注意】条目（风格要求等）
@@ -194,14 +197,18 @@ def load_glossary(path: str) -> str:
     return "、".join(pairs)
 
 
-TAG_RE = re.compile(r'\{[^{}]*\}|\[[A-Za-z_][A-Za-z0-9_.]*\]|\*[^*\n]{1,40}\*')
+TAG_RE = re.compile(
+    r'\{[^{}]*\}|\[[A-Za-z_][A-Za-z0-9_.]*\]|\*[^*\n]{1,40}\*'
+    r'|\\(?:[A-Za-z]+)(?:\d+)?(?:\[[^\]\n]+\])?|\\[^A-Za-z0-9\s]|<[^<>\n]{1,80}>'
+)
 MASK_RE = re.compile(r'\{v\d+\}')
 
 
 def check_masked(src_dir, files):
     """没掩码就拒跑：标签会被模型翻掉，掩码是硬前提。"""
-    tagged = masked = 0
+    problems = []
     for fn in files:
+        tagged = masked = 0
         for line in open(os.path.join(src_dir, fn), encoding='utf-8'):
             if not LINE_RE.match(line.strip()):
                 continue
@@ -210,7 +217,9 @@ def check_masked(src_dir, files):
                 masked += 1
             elif TAG_RE.search(line):
                 tagged += 1
-    return tagged, masked
+        if tagged and not masked:
+            problems.append((fn, tagged))
+    return problems
 
 
 def parse_md(path: str):
@@ -262,6 +271,8 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--base", default="http://127.0.0.1:8906")
     ap.add_argument("--chunk", type=int, default=90, help="每场一次送；>90 行的场景先切点")
+    ap.add_argument("--allow-chunk", action="store_true",
+                    help="允许对超过 --chunk 的场景按行机械分块；默认拒绝，应先用语义切点拆场")
     ap.add_argument("--system", default=SYS_DEFAULT)
     ap.add_argument("--glossary", default="", help="csv，列 src,dst（必填；instTrans 格式强制）")
     ap.add_argument("--no-glossary", action="store_true", help="显式跳过术语注入（不推荐）")
@@ -301,14 +312,37 @@ def main() -> int:
     single_md = os.path.isfile(a.src) and a.src.lower().endswith(".md")
     if single_md or os.path.isdir(a.src):
         src_dir = os.path.dirname(a.src) if single_md else a.src
-        files = ([os.path.basename(a.src)] if single_md else
-                 sorted(f for f in os.listdir(a.src) if f.endswith(".md") and f[0].isdigit()))
+        all_md = [os.path.basename(a.src)] if single_md else sorted(
+            f for f in os.listdir(a.src) if f.endswith(".md"))
+        files = [f for f in all_md if f and f[0].isdigit()]
+        skipped = [f for f in all_md if not (f and f[0].isdigit())]
+        if skipped:
+            print('跳过不以数字开头的 .md（请按场景契约命名，如 0001_xxxx.md）：%s'
+                  % ', '.join(skipped[:10]), file=sys.stderr)
+        if not files:
+            print('没有可翻译的场景 .md（需以数字开头），退出。', file=sys.stderr)
+            return 2
         if a.limit_files:
             files = files[:a.limit_files]
+        if not a.allow_chunk:
+            oversized = []
+            for fn in files:
+                nlines = sum(1 for ln in open(os.path.join(src_dir, fn), encoding='utf-8')
+                             if LINE_RE.match(ln.strip()))
+                if nlines > a.chunk:
+                    oversized.append((fn, nlines))
+            if oversized:
+                print('拒绝执行：以下场景超过 --chunk %d 行；请先用 Qwen4/语义切点拆成每段 <=%d 行的场景，'
+                      '或显式加 --allow-chunk 才允许按行机械分块：' % (a.chunk, a.chunk), file=sys.stderr)
+                for bad_fn, nlines in oversized[:20]:
+                    print('  %s：%d 行' % (bad_fn, nlines), file=sys.stderr)
+                return 2
         if not a.allow_unmasked:
-            tagged, masked = check_masked(src_dir, files)
-            if tagged and not masked:
-                print('拒绝执行：%d 行含标签却没有任何 {vN} 掩码。' % tagged, file=sys.stderr)
+            problems = check_masked(src_dir, files)
+            if problems:
+                print('拒绝执行：以下文件的行含标签却没有任何 {vN} 掩码（逐文件检查）：', file=sys.stderr)
+                for bad_fn, tagged in problems[:20]:
+                    print('  %s：%d 行' % (bad_fn, tagged), file=sys.stderr)
                 print('标签会被模型翻掉（实测 <span translate="no"> 里的内容会被译）。', file=sys.stderr)
                 print('先跑：python scripts/mask.py mask --in <src> --out <masked> --map <map.json> --column 2',
                       file=sys.stderr)

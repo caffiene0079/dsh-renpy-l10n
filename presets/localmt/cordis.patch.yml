@@ -1,28 +1,23 @@
-# local bundle: 本地模型游戏汉化/翻译专用 Agent 预设（交互式）。
+# local bundle: 本地模型游戏汉化专用 Agent 预设（交互式）。
 #
-# 定位：给人机协作做汉化时用——查术语、审 diff、装配装机、EPUB 校对、逆向。
+# 定位：给人机协作做汉化时用——查术语、审 diff、装配装机、逆向。
 # 追求「够用且不臃肿」，不是最省。纯跑量请用 task_workflow 派单。
 #
 # 保留的理由：
-#   agent-instructions  —— 全局 AGENTS.md 的操作纪律（删除/覆盖/pwsh 陷阱），
-#                          汉化要动大量文件，这份是保险费，不做省。
+#   agent-instructions  —— 全局 AGENTS.md 的操作纪律（删除/覆盖/pwsh 陷阱）。
 #   skill-filesystem/tool-skill —— localization-director 等 skill 是流程本身，必须能加载。
-#   tool-web            —— 术语核对、作品出版顺序查证。
+#   tool-web            —— 术语核对、出版顺序查证。
 #   tool-jobs           —— 长跑脚本放后台。
 #   tool-goal           —— 长任务需要跨轮续跑。
 #   tool-todo           —— 长任务进度可见。
 #
-# 有意不要：tool-schedule（没定时需求）、tool-office（汉化产物是 tsv/txt/rpy/epub）、
-#          tool-plugin-manager（装插件属于 DSH 管理，不该由汉化会话随手做）、
-#          plan-mode（汉化流程不需要审批式计划）、tool-subagent-control。
-#
-# 压缩组沿用实测值：pruner 阈值放到最高，否则 1–42 KB 的批次 TSV 会被腰斩成
-# 头尾 5 KB，子代理只看到残文件、反复重读。
+# 有意不要：tool-schedule、tool-office、tool-plugin-manager、plan-mode。
 #
 # 子代理裁剪：子代理一律走 task-delegate 的 subagent_task / task_workflow，
-# 它按父 preset 查 childPresets（localmt → localmt-batch）；本预设不挂内置 subagent / workflow。
-# 子代理只给 read/write/edit/apply_patch/glob/grep/pwsh 七个工具；Host 级工具由 localmt-batch
-# 的 deny 掩码隐藏，避免把用不到的 schema 每轮重复发给本地模型，也让本地模型少乱调工具。
+# 它按父 preset 查 childPresets（localmt → localmt-batch）；本预设不挂内置
+# subagent / workflow，只挂 tool-subagent-control 给子代理发消息/查询/等待。
+# localmt-batch 通过预设内 tool-allowlist 只保留 6 个文件工具，并通过
+# allowPrompt 隐藏不相关的 Host 提示段。
 - insert:
     - id: preset-localmt
       name: '@deepseek-ai/dsh-agent-preset'
@@ -35,7 +30,9 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: You are a coding agent powered by the {{model}} model.
+              prefix: |
+                You are a coding agent powered by the {{model}} model.
+                批量下发任务时优先使用 task_workflow：先用 list_subagent_models 查当前注册的 provider/model（本地 Qwen4 现在走 basalt-local / Qwen4-35B-A3B），在 agent() 里成对传入；并发先查 basalt_status 的 maxRunning，本地模型并发取槽位数或槽位数+1；每个任务给合适的 budget_ms。subagent_task 同样用这两个参数指定子代理模型。
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -64,7 +61,7 @@
             name: '@deepseek-ai/dsh-tool-skill'
           - id: tool-goal
             name: '@deepseek-ai/dsh-tool-goal'
-          # 委派只用 task-delegate 的两个工具（Host 级，不在本 preset 里注册）：
+          # 发起委派只用 task-delegate 的两个工具（Host 级，不在本 preset 里注册）：
           #   subagent_task  单次委派，子代理按 childPresets 换成 localmt-batch
           #   task_workflow  脚本批量，同一套 childPresets + 并发上限
           # 这里刻意不挂 dsh-tool-subagent：
@@ -73,6 +70,15 @@
           #   · 内置 workflow 的引擎调 startActivation 时不传 agentPreset，子代理会继承
           #     localmt（33 个工具），localmt-batch 的裁剪整条失效（2026-12-14 turn 502 实测）。
           # task-delegate 的 denyBuiltinSubagent 仍然兜底拒绝误调。
+          # 2026-12-16：只加 tool-subagent-control，不加内置 subagent。主代理因此能
+          # 主动给 task-delegate 的本地 continuable 子代理发消息（运行中 Steer；空闲时
+          # 启动/恢复），也能用 list_agents / wait_agent。子代理能接收消息，不需要它
+          # 自己挂这组工具；localmt-batch 也不挂，以保持 6 工具裁剪。
+          # interrupt_agent 关闭，少一个工具 schema。
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: tool-todo
@@ -106,24 +112,28 @@
                   headChars: 131072
                   tailChars: 32768
 
-    # 本地汉化子代理：基础文件工具——read / write / edit / apply_patch / glob / grep / pwsh。
+    # 本地汉化子代理：基础文件工具——read / write / edit / apply_patch / grep / pwsh。
     # 不给 skill / web / jobs / goal / todo / subagent / workflow：
     # 批处理用不到，还会让 30B 本地模型分心乱调工具。
     # 保留 agent-instructions：子代理会 Remove-Item 合并后的分段文件，那份
     # Windows 操作纪律是保险费。保留 compaction：一次一幕的子代理会跑十几批。
-    # 实测子代理用得最多的是 read / write / pwsh，edit 与 glob/grep 留作兜底。
+    # 2026-12-15：曾按“统一 apply_patch”关掉 write/edit，但 Qwen4 不会用，
+    # 且 proof TSV 等文件极小、强推补丁反而增加失败率；已恢复 write/edit，
+    # 提示词只保留一句 apply_patch 适用场景提示。
     - id: preset-localmt-batch
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: localmt-batch
         name: 本地汉化·子代理
-        description: 批量子代理：read / write / edit / apply_patch / glob / grep / pwsh + 文件纪律，给本地模型跑合并、润色、事实卡。
+        description: 批量子代理：read / write / edit / apply_patch / grep / pwsh + 文件纪律，给本地模型跑合并、润色、事实卡。
         order: 90
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: You are a coding agent powered by the {{model}} model.
+              prefix: |
+                You are a coding agent powered by the {{model}} model.
+                Use apply_patch for small edits across multiple files or non-adjacent regions.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -143,30 +153,42 @@
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
-          # 工具掩码（预设作用域）：隐藏无关的 Host 级工具，保留本预设自己
-          # 挂的 read/write/edit/apply_patch/glob/grep/pwsh。
-          # 2026-12-15：原来用 allow 白名单只列这些名字，但 preset-tool-filter
-          # 的 globalToolNames() 在 Host 工具里找这些名字（它们只在预设作用域，
-          # Host 级没有同名项），交集为空，restrict({allow: []}) 会把子代理工具
-          # 全部隐藏（实测 tools=0、toolsTokens=0）。改用 deny 按名字隐藏实际
-          # 存在的 Host 工具；新增 Host 工具时要补进这个列表。
+          # 工具掩码（预设作用域）：allow 即默认拒绝（2026-12-16）——
+          # 只保留本预设自己挂的 6 个工具（apply_patch 来自 tool-fs），
+          # 任何没列在这里的继承工具（llama_*、task-delegate、timeline_*、
+          # 以后新增的 Host 工具……）一律隐藏。新增本预设工具时要补进 allow。
+          # preset-tool-filter 在 agent 作用域逐 agent 应用 allow，
+          # 所以本预设自己的 scoped 工具也能列进来；若在预设作用域直接 allow，
+          # 这些工具也会一起被藏掉。
+          # allowPrompt：Host 级提示词标签白名单（2026-12-16）——
+          # 不在列表里的 Host 段/上下文自动注册同名空覆盖，包括 Timeline、
+          # Web 交付物引用、DSH 源码 checkout、Web GUI 开发提示，以及以后
+          # 新 Host 插件注册的提示标签（重启/重载后枚举）。空 context 不进 runtime-context 快照。
+          # preset 自己注册的提示（persona 覆盖、工具 guidance 等）不在 Host
+          # 枚举范围内，默认保留；Host 同名但已被 preset 覆盖的标签也会自动
+          # 识别并保留。启用 @local/preset-tool-filter 组合包后，详情页的
+          # 顶部“运行自检”按 presetId 实时检查 Host/preset 对比结果；
+          # 不创建 Agent、不写日志。未启用组合包时过滤仍正常工作。
+          # 需要强制隐藏某个被自动保留的标签时，另加 hidePrompt。
           - id: tool-allowlist
             name: '@local/preset-tool-filter'
             config:
-              deny:
-                - llama_list
-                - llama_logs
-                - llama_start
-                - llama_status
-                - llama_stop
-                - load_workspace_dependencies
-                - working_directory
-                - subagent_task
-                - task_workflow
-                - stop_task
-                - wait_task
-                - enter_worktree
-                - exit_worktree
+              # 自检时用这个 id 获取 preset 作用域的有效提示；过滤本身不依赖它。
+              presetId: localmt-batch
+              allow:
+                - apply_patch
+                - edit
+                - grep
+                - pwsh
+                - read
+                - write
+              allowPrompt:
+                - "harness:identity"
+                - "deployment:persona-prefix"
+                - "deployment:persona-suffix"
+                - "working-directory:current"
+                - "sandbox:policy"
+                - "approval:policy"
           - id: compaction
             name: cordis:group
             group: true

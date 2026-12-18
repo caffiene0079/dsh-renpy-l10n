@@ -1,4 +1,5 @@
 {
+ "_note": "旧 llama.cpp 项目兼容存档（历史参考）。当前 Qwen4 的 DSH 路由请用 list_subagent_models 查实时 provider/model，服务状态看 basalt_status；新流程的调用方式见 model-routing。",
  "translate": {
   "role": "Index 批量翻译（步 8–9）",
   "start": {
@@ -24,7 +25,7 @@
    "tool": "llama_start",
    "model": "unsloth/Qwen4-35B-A3B-GGUF",
    "variant": "UD-IQ3_XXS",
-   "contextLength": 196608,
+   "contextLength": 524288,
    "parallel": 1,
    "extraArgs": "-ngl -1 --fit off --load-mode mmap --lazy-mode on --cache-type-k q8_0 --cache-type-v q8_0 --reasoning-budget 1024",
    "speculative": "dflash2",
@@ -46,7 +47,7 @@
    "tool": "llama_start",
    "model": "unsloth/Qwen4-35B-A3B-GGUF",
    "variant": "UD-IQ3_XXS",
-   "contextLength": 196608,
+   "contextLength": 524288,
    "parallel": 1,
    "extraArgs": "-ngl -1 --fit off --load-mode mmap --lazy-mode on --cache-type-k q8_0 --cache-type-v q8_0 --reasoning-budget 1024",
    "speculative": "dflash2",
@@ -60,7 +61,7 @@
    },
    "max_tokens": 3072
   },
-  "note": "IQ3_XXS + DFlash2(Q4_K_M,n=7)；一幕一个子代理逐场跑；思考预算统一 1024；196K + q8_0 KV"
+  "note": "IQ3_XXS + DFlash2(Q4_K_M,n=7)；一幕一个子代理逐场跑；思考预算统一 1024；512K + q8_0 KV"
  },
  "terms": {
   "role": "术语抽取（阶段一，Qwen 思考 1024）",
@@ -68,7 +69,7 @@
    "tool": "llama_start",
    "model": "unsloth/Qwen4-35B-A3B-GGUF",
    "variant": "UD-IQ3_XXS",
-   "contextLength": 196608,
+   "contextLength": 524288,
    "parallel": 1,
    "extraArgs": "-ngl -1 --fit off --load-mode mmap --lazy-mode on --cache-type-k q8_0 --cache-type-v q8_0 --reasoning-budget 1024",
    "speculative": "dflash2",

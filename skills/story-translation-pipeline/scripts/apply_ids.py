@@ -14,18 +14,11 @@ import re
 import subprocess
 import sys
 
-try:
-    import sys as _sys
-    if hasattr(_sys.stdout, 'reconfigure'):
-        _sys.stdout.reconfigure(encoding='utf-8')
-        _sys.stderr.reconfigure(encoding='utf-8')
-except Exception:
-    pass
-
+# Ren'Py 原型：请设 RENPY_PROJECT 为项目根；或在该项目根目录运行。
 _ap = argparse.ArgumentParser(description='数字 id 译文回填为引擎 id，并做 round-trip 校验')
-_ap.add_argument('--base', required=True, help='项目目录（含 scenes/、zh/、work/、rebuild.py）')
+_ap.add_argument('--base', default=os.environ.get('RENPY_PROJECT', '.'),
+                 help='项目目录（默认 $RENPY_PROJECT 或当前目录）')
 _args = _ap.parse_args()
-
 BASE = os.path.abspath(_args.base)
 WORK = os.path.join(BASE, 'work')
 ZH = os.path.join(BASE, 'zh')

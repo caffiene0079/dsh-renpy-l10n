@@ -2,7 +2,7 @@
 """机械抽术语候选：不判定，只把「可能是专名」的东西捞出来，附上下文给模型看。
 
 用法：
-  python extract_term_candidates.py --en scenes/ --zh zh/ --known names.csv --out candidates.tsv
+  python extract_term_candidates.py --en scenes/ --known names.csv --out candidates.tsv
 
 抽四类（纯规则，零模型）：
   1. 句中大写词序列（排除句首）
@@ -11,18 +11,18 @@
   4. 全大写缩写（2–8 个字母）
 
 输出：en / kind / en_count / samples（该英文出现处的译文片段，最多 3 条）
+默认只输出出现 >=2 次的候选；可用 --min-count 调整（一次性专名可设 1）。
 """
 import argparse
 import io
 import os
 import re
+import sys
 from collections import Counter, defaultdict
 
 try:
-    import sys as _sys
-    if hasattr(_sys.stdout, 'reconfigure'):
-        _sys.stdout.reconfigure(encoding='utf-8')
-        _sys.stderr.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
 except Exception:
     pass
 
@@ -70,10 +70,10 @@ def parse_line(line):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--en', required=True)
-    ap.add_argument('--zh', required=True)
     ap.add_argument('--known', default='', help='known names csv(en,zh)，这些不抽')
     ap.add_argument('--out', default='candidates.tsv')
     ap.add_argument('--max-samples', type=int, default=3)
+    ap.add_argument('--min-count', type=int, default=2, help='只输出出现至少 N 次的候选（默认 2）')
     a = ap.parse_args()
 
     known = set()
@@ -140,11 +140,11 @@ def main():
     with io.open(a.out, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write('en\tkind\ten_count\tsamples\n')
         for en, info in rows:
-            if info['cnt'] < 2:
+            if info['cnt'] < a.min_count:
                 continue
             fh.write('%s\t%s\t%d\t%s\n' % (en, '/'.join(sorted(info['kind'])), info['cnt'],
                                            ' ｜ '.join(info['samples'])[:200]))
-    print('候选 %d 条 → %s' % (sum(1 for _, i in rows if i['cnt'] >= 2), a.out))
+    print('候选 %d 条 → %s' % (sum(1 for _, i in rows if i['cnt'] >= a.min_count), a.out))
 
 
 if __name__ == '__main__':

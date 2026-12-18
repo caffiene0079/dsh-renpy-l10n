@@ -1,10 +1,6 @@
-﻿# Install the rebuilt zh patch into the real game folder.
+# Install the rebuilt zh patch into the real game folder.
 # Only touches zz_zh_dlg_*.rpy / .rpyc and zz_zh_strings.rpy / .rpyc; keeps zz_zh_init.rpy.
-# 用法：pwsh -File scripts\install_zh.ps1 -GameDir <游戏目录>
-param(
-  [Parameter(Mandatory = $true)]
-  [string]$GameDir
-)
+param([Parameter(Mandatory = $true)][string]$GameDir)   # 目标游戏目录：成品放哪完成后问用户，不预设默认值
 $ErrorActionPreference = 'Stop'
 $src = (Join-Path $PSScriptRoot 'out')
 if (-not (Test-Path -LiteralPath $GameDir)) { throw "game dir missing: $GameDir" }

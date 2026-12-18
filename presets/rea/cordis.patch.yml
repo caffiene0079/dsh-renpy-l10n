@@ -1,0 +1,105 @@
+# local bundle: REA 专用逆向工程 Agent 预设（可选）。
+#
+# 只在本预设内挂 REA 的 MCP client 和 REA skill；不写全局
+# ~/.dsh/cordis.patch.yml，其他 preset 看不到 mcp__rea__* 工具。
+#
+# 依赖：Node 24+、rea-agents（按你的安装位置填绝对路径）、Ghidra 与 JDK 25
+# （原生分析需要；Ghidra 的 JAVA_HOME 只在 mcp-rea 的 env 里覆盖，不改全局）。
+# 安装前把下面五处占位符替换成实际路径：
+#   <REA_DIR>\node\node.exe
+#   <REA_DIR>\app\node_modules\rea-agents\scripts\rea.mjs
+#   <REA_DIR>\app\node_modules\rea-agents\skills
+#   <GHIDRA_DIR>
+#   <JDK25_HOME>
+#
+# REA 7.1.0 的 MCP 目录有 285 个工具；用 toolLoading: on-demand，
+# 否则常驻工具 schema 会占掉大量上下文。工具调用上限定 450s，覆盖 Ghidra
+# 冷启动（REA 文档推荐值）。
+- insert:
+    - id: preset-rea
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: rea
+        name: REA 逆向
+        description: REA 专用逆向分析：按需加载 REA MCP 工具 + REA skill，带 shell/文件/网页等基础工具。
+        order: 27
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a reverse-engineering agent powered by the {{model}} model.
+                Use the REA MCP tools (mcp__rea__*) to inspect targets and ground claims in the returned Evidence. Load the tool definitions you need with mcp__rea__load_tools before calling them. Report what you found, the evidence behind it, and any limitations.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: true
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              includeDefaultRoots: true
+              customSkillDirs:
+                - '<REA_DIR>\app\node_modules\rea-agents\skills'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: mcp-rea
+            name: '@deepseek-ai/dsh-mcp-client'
+            config:
+              serverName: rea
+              transport: stdio
+              command: '<REA_DIR>\node\node.exe'
+              args:
+                - '<REA_DIR>\app\node_modules\rea-agents\scripts\rea.mjs'
+                - mcp
+              toolCallTimeoutMs: 450000
+              toolLoading: on-demand
+              env:
+                GHIDRA_INSTALL_DIR: '<GHIDRA_DIR>'
+                JAVA_HOME: '<JDK25_HOME>'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  thresholdRatio: 0.97
+                  headroomTokens: 16384
+                  retainRatio: 0.2
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 262144
+                  headChars: 131072
+                  tailChars: 32768

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Basalt local service">
+  <rect width="64" height="64" rx="14" fill="#111827"/>
+  <path d="M12 49h40L45 31H19z" fill="#334155"/>
+  <path d="M19 31l5-12h16l5 12z" fill="#64748b"/>
+  <path d="M26 19V9h12v10z" fill="#94a3b8"/>
+  <rect x="27" y="38" width="10" height="5" rx="2.5" fill="#38bdf8"/>
+  <path d="M14 51h36" stroke="#0ea5e9" stroke-width="3" stroke-linecap="round"/>
+</svg>

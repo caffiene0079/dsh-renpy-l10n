@@ -1,13 +1,13 @@
 ---
 name: renpy-reverse-localization
-description: "对 Ren'Py 游戏（.rpyc/发行版）做逆向与本地化：反编译与校验、按引擎自身规则重建翻译 id、分章节批量重译、修中文豆腐块与字体、接管界面里未包 _() 的字面量、用 renpy test 运行器量化覆盖率与回归截图。用户提到 Ren'Py 汉化、rpyc 反编译、unrpyc、translate 块、字体缺少字形、方块字、语言切换不生效、翻译不生效、游戏文本替换时使用。"
+description: "Ren'Py 适配器（属于 localization-director 统一汉化流程）：对 Ren'Py 游戏（.rpyc/发行版）做逆向与本地化工程——反编译与校验、按引擎规则重建翻译 id、导出文本与场景触发/条件上下文、回填与注入、修中文豆腐块与字体、接管界面里未包 _() 的字面量、用 renpy test 量化覆盖率与回归截图。用户提到 Ren'Py 汉化、rpyc 反编译、unrpyc、translate 块、字体缺少字形、方块字、语言切换不生效、翻译不生效、游戏文本替换时使用。"
 ---
 
 # Ren'Py 逆向 + 本地化
 
 面向**已发行的 Ren'Py 游戏**（只有 `.rpyc`、`lib/`、`game/`、`*.exe`），目标是把文本换成目标语言并证明它真的生效。
 
-> 整个流程怎么串、现在该做哪一步，见 `localization-director`。
+> 本页是 [`localization-director`](../localization-director/SKILL.md) 统一流程的 Ren'Py 适配器：负责反编译、AST 文本与条件上下文导出、UI/文字注入、回填、字体、lint/运行期验证；翻译/审校/UI 判据不在此另立。
 
 ## 原则
 
@@ -19,7 +19,7 @@ description: "对 Ren'Py 游戏（.rpyc/发行版）做逆向与本地化：反�
    - screen 里裸写的 `text "..."` → 显示层 `Text.__init__` 钩子
 4. **每批都验证再进下一批。** 行数、identifier 序列、标记（`{b}{i}[var]%(Me)s`）零丢失，缺一不可；汇总后再用引擎侧计数复核。
 5. **术语表是项目资产，一个项目一套。** 开工前从原文提取专名（含昵称/简称），定成 `TERMS.md`（英文→统一译名）+ `canon.tsv`（错形→正形）；放在项目目录里跟着项目走，不要复用别的项目的表。校对、重译、机翻注入都用这一份。
-6. **不许自创提示词。** 驱动大模型必须用现成模板：校对走 `proofreading-pipeline`、机翻与术语走 `story-translation-pipeline` 的固定流程。**不要临时拼「帮我看看这段翻译有没有问题」这类 prompt 去跑产物**：这些模板是拿 4.9 万行实测校准过的（行数纪律、A/B 分类、输出硬格式、模型对长指令的耐受度），自拼的 prompt 会让行数漂移、输出无法校验。唯一例外是**诊断性提问**（例如让 Qwen4 看断点/看术语），但诊断结果不能当产物用。
+6. **不许自创提示词。** 驱动大模型必须用现成模板：校对走 `proofreading-pipeline`、机翻与术语走 `story-translation-pipeline` 的固定流程。**不要临时拼「帮我看看这段翻译有没有问题」这类 prompt 去跑产物**：这些模板是拿 4.9 万行实测校准过的（行数纪律、A/B 分类、输出硬格式、模型对长指令的耐受度），自拼的 prompt 会让行数漂移、输出无法校验。唯一例外是**诊断性提问**（例如让模型看断点/看术语），但诊断结果不能当产物用。
 7. **如实报口径。** 说清“多少条由本补丁提供、多少条仍是原包文本、多少条是无字的空台词”，不要用“已全部汉化”糊过去。
 
 ## 资料地图（先看这张表再决定读什么）
@@ -101,8 +101,7 @@ Get-ChildItem <游戏目录>\game\tl                      # 已带的语言包�
 ### 2. 反编译
 
 ```powershell
-# unrpyc 不入库：克隆到 <skills目录>\tools\unrpyc，或用环境变量 UNRPYC_DIR 指定
-git clone --depth 1 https://github.com/CensoredUsername/unrpyc.git <skills目录>\tools\unrpyc
+git clone --depth 1 https://github.com/CensoredUsername/unrpyc.git <工作区>\tools\unrpyc
 python <skill>/scripts/unrpyc_run.py -c <rpyc 副本目录>
 ```
 
@@ -138,12 +137,15 @@ id = label.replace(".", "_") + "_" + md5( " ".join(Say.get_code() parts) + "\r\n
 
 ## 翻译交给另一个 skill
 
-本 skill 到「导出场景文档」为止，之后的机翻、术语、校对、改稿、质检全部在 **`story-translation-pipeline`**：
+本 skill 是 Ren'Py **适配器**：只负责取文本/上下文与回填/验证。总流程从 `localization-director` 进入；经 `story-text-prep` 归一后，机翻、术语、审校、改稿与 UI 质检都由统一的 core skills 负责：
 
 | 阶段 | 归谁 |
 |---|---|
 | 反编译、切场景、导出 `[id] 英文｜中文` 文档 | **本 skill** |
-| 术语表、整场机翻、术语审定、逐场校对、改稿、质检归一 | `story-translation-pipeline` |
+| 文本准备、场景触发图、UI 上下文 | `story-text-prep`（场景图契约）+ 本 skill 的 Ren'Py 提取 |
+| 术语表、整场机翻、术语审定 | `story-translation-pipeline` |
+| 审校、改稿、最终审校 | `proofreading-pipeline` |
+| UI 文本的专用翻译/审校 | `ui-localization` |
 | 重建 `.rpy`、装机、lint | **本 skill** |
 
 只记一条：**导出文档要带 `[id]`、说话人、英文原文**，没有 id 译文就对不回来。
@@ -159,6 +161,8 @@ python <skill>/scripts/build_scenes.py --dump ast_dump.json --export <label> --o
 ```
 
 `example_scene` 这类场景的边界是 `label 起始行` 到 `renpy.end_replay()`；不认会把整章算进来（`case/replay-boundary.md`）。细节见 `references/scene-extraction.md`。
+
+**同时导出 Ren'Py 的场景/触发图**：`label`、`if/elif/else` 条件、`menu` 选项、`jump`/`call`/`return`、相关变量/持久状态必须写进统一的 `scene_graph/v1`（格式见 [`story-text-prep/references/scene-graph-contract.md`](../story-text-prep/references/scene-graph-contract.md)）。**Ren'Py 的线性路径只是 fallback；不能不导条件图。** AST 的 `If`/`Menu`/`Jump`/`Call` 就是证据，不能用 `prev/next` 猜。
 
 ```powershell
 python <skill>/scripts/build_chapters.py <反编译目录> <反编译目录>/tl/<Lang> <工作区>/chapters
@@ -233,19 +237,21 @@ testcase 模板见 `templates/zz_probe.rpy`。关键判据：
 
 **默认交付形态：一个建好的游戏目录 + 原版 zip 备份（不要让用户跑脚本）。**
 
+交付目录不预设：完成后统一询问用户成品放哪。下面示例以 `$dst` 为问定的交付目录。
+
 用户的原话是「点击就能玩，不想自己执行脚本」。所以收尾不是给 install.ps1，而是替他做完：
 
 ```powershell
-# 1) 复制一份完整游戏到同级新目录（images.rpa 要真拷贝，不能留符号链接，否则删掉原版就废了）
-$src = '<游戏目录>'
-$dst = "$src-zhCN"
+# 1) 复制一份完整游戏到问定用户的交付目录（images.rpa 要真拷贝，不能留符号链接，否则删掉原版就废了）
+$src = '<原版目录>\Game-1.0-pc'                  # 原版目录（只读，不动）
+$dst = '<交付目录>\Game-1.0-pc-zhCN'              # 交付目录：先问用户
 robocopy $src $dst /E /DCOPY:T /NFL /NDL /NJH /NP /R:2 /W:2     # 8.6 GB 在 NVMe 上约 10 s
 
 # 2) 把补丁按最终形态装进新目录（.rpy + fonts/，立刻能被引擎编译）
-pwsh -File scripts\install_zh.ps1 -GameDir $dst
+pwsh -File install-zh.ps1 -GameDir $dst
 
-# 3) 原版打 zip 备份（tar.exe 即 bsdtar，能直接写 zip；7z 通常没装，Compress-Archive 又慢又吃内存）
-tar -a -c -f "$src-original.zip" -C (Split-Path -Parent $src) (Split-Path -Leaf $src)
+# 3) 原版打 zip 备份，放原版目录旁（tar.exe 即 bsdtar，能直接写 zip；7z 通常没装，Compress-Archive 又慢又吃内存）
+tar -a -c -f '<原版目录>\Game-1.0-pc-original.zip' -C '<原版父目录>' 'Game-1.0-pc'
 
 # 4) 证明「双击就能玩」：直接起 exe，不是 python 入口
 $p = Start-Process -FilePath "$dst\Game.exe" -WorkingDirectory $dst -PassThru

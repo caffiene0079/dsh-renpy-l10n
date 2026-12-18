@@ -1,31 +1,13 @@
-# One Host row: mask inherited (Host-level) tools for selected Agent Presets.
+# One Host row: serve the plugin detail page's on-demand prompt self-check.
 #
-# Why this exists: a preset only decides which preset-scoped plugins mount, so
-# Host-level tools (llama-service, task-delegate, workspace-dependencies, ...)
-# reach every agent and are re-sent on every request. `ctx.tools.restrict()` is
-# the public per-agent mask; this row wires it to preset ids.
+# Tool and prompt filtering itself lives in preset-scoped rows of this package
+# (`preset-tool-filter` with `allow` / `allowPrompt`). Enabling this bundle is
+# only needed to mount the read-only self-check endpoint and its detail-page UI;
+# the preset rows work without it.
 #
-# `allow` is the whitelist form of the legacy Host-level mode: only the
-# inherited tools named there stay visible. The current `localmt-batch` preset
-# hides Host tools inside the preset with `deny`; this row is only active when
-# this bundle is enabled in the profile.
-#
-# Every value below can be overridden from the profile patch layer, which is
-# applied after this bundle layer.
+# This route reads prompt registries and makes no session or log record.
 - insert:
-    - id: preset-tool-filter
+    - id: preset-tool-filter-selfcheck
       name: '@local/preset-tool-filter'
       config:
-        presets:
-          # Host 层旧规则（兼容用）。当前 localmt-batch 预设已经在预设内用 deny
-          # 掩码隐藏 Host 工具；若 profile 启用了本 bundle 层，这条规则会再挂一层
-          # allow，只保留这些继承来的 Host 工具名。
-          localmt-batch:
-            allow:
-              - read
-              - write
-              - edit
-              - apply_patch
-              - glob
-              - grep
-              - pwsh
+        selfcheck: true

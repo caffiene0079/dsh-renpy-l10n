@@ -8,7 +8,7 @@
 
 | 坑 | 后果 |
 |---|---|
-| 不认 `renpy.end_replay()` | `example_scene` 从 9 行被撑到 **64 行**，多出的 55 行是后续章节 |
+| 不认 `renpy.end_replay()` | `example_scene` 从 9 行被撑到 **64 行**，多出的 55 行是丧尸袭击与次日早餐 |
 | 只认行首 `label` | 6 个缩进在 `if` 块里的嵌套 label 完全找不到 |
 | 取 `min..max` | 全书夹带 **1273 行**属于别的场景的台词 |
 
@@ -57,7 +57,7 @@ end   = min( 同文件下一个 label 的 start - 1, block_end )        # 全游
 语句  = defaults 里 file 相同、start <= line <= end 的条目
 ```
 
-## 实测数字（某项目，1.00.1）
+## 实测数字（某 Ren'Py 项目 1.00.1）
 
 | 项 | 数量 |
 |---|---|
@@ -74,7 +74,7 @@ end   = min( 同文件下一个 label 的 start - 1, block_end )        # 全游
 
 ```
 [example_scene_695e35c3] ｜EN: I wonder if that shirt is even worth saving. ...
-[example_scene_60e7410d] c｜EN: Oh… I see.
+[example_scene_60e7410d] c｜EN: Unh… oh…
 ```
 
 `[id]` 是引擎原生的 translate id（`<label>_<md5前8位>`），与 `translate <lang> <id>:` 块一一对应，翻译回填时不需要任何转换。

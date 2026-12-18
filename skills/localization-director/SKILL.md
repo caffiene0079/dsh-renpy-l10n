@@ -1,142 +1,89 @@
 ---
 name: localization-director
-description: "Ren'Py 游戏汉化的入口与调度：把「拿到游戏」到「交付可玩中文版」串成一条线，决定每步走哪个 skill、验收什么、卡住回哪一步。用户说整部游戏汉化、从零做中文版、流程该怎么走、下一步做什么、卡住了怎么办、要交付时使用。具体操作在 renpy-reverse-localization、story-translation-pipeline、proofreading-pipeline 三个 skill 里，本 skill 只做调度与验收。"
+description: "多引擎游戏汉化总流程（兼 Ren'Py / RPG Maker 适配器入口）：统一同一套文本盘点→场景触发图/UI上下文→文本准备→术语→初译→审校→改稿→可选附加润色及复核→最终审校→回填/实机验证。引擎只更换提取/上下文与回填适配器，不另立质量标准和流程。用户说整部游戏汉化、流程怎么走、下一步做什么、Ren'Py、RPG Maker、UI 文本、要交付时使用。"
 ---
 
-# 汉化导演
+# 汉化总导演（多引擎统一流程）
 
-拿到游戏就照这条线走。**每步有验收，不通过不进下一步。**
+**核心原则：引擎只改变“怎么取文本、取什么上下文、怎么回填、怎么实机验证”；翻译、术语、审校、改稿与可选附加润色的流程和标准，对所有引擎和所有文本类型只有一套。**
 
-## 流程
+- 两种引擎不是两条流程：`renpy-reverse-localization`、`rpgmaker-localization` 是**适配器**；它们只定义引擎的文本提取/上下文、回填、文件布局与实机方式。
+- 任何来源/任何方式取得的文本（AST、事件图、JS、插件参数、数据库、截图/OCR、人工清单）都必须进入同一套 **text unit contract** 和同一套 gate；没有“UI 小字随便翻”“配置文件不用上下文”的旁路。
+- 没有足够上下文（剧情的前置条件/分支 guard、UI 的屏幕位置与功能）的文本**不能直接翻译**；先补上下文，补不了标 `unknown/unresolved` 并停下，不得用词面猜。
 
-| 步 | 做什么 | 归谁 | 验收标准 |
-|---|---|---|---|
-| 1 | 复制游戏目录，原版只读 | 本 skill | 副本能独立启动 |
-| 2 | 判断轨道：`game/*.rpyc` 散落 → 常规；只有 `.rpa` → 打包轨道 | 本 skill | 说得出走哪条 |
-| 3 | 侦察：版本、`config.save_directory`、是否自带 `tl/` | `renpy-reverse-localization` | `lint` 通过（原始状态） |
-| 4 | 反编译（无明文源码时） | `renpy-reverse-localization` | `.rpy` 数量与 `.rpyc` 对得上 |
-| 5 | **从引擎 AST 导出场景** | `renpy-reverse-localization` | 语句数与 `translator.default_translates` 一致 |
-| 6 | 切场景、导出 `[id] 谁｜EN` | 同上 | 抽查 3 个场景行数与引擎一致 |
-| 7 | 建术语表 `names.csv` | `story-translation-pipeline` | 只有主要角色人名，10–20 条 |
-| 8 | 起 Index 服务 + **强制掩码** | 同上 | `/health` ok；每个场景都有 `{vN}`，数量与原标签一致 |
-| 9 | 批量翻译（每场 ≤90 行） | 同上 | 行数 100% 对齐，无残留 `{vN}` |
-| 9b | **>90 行的场景先切点** | `story-translation-pipeline`（Qwen4 给切点） | 每段 ≤90 行，切在对话轮次/场景/时间边界 |
-| 9c | **术语**：机械抽候选 → Qwen 逐幕审定 → 合并全局表 → 冲突裁定 | `story-translation-pipeline` | 每幕 `terms.tsv` 齐；全局表每词一个译名 |
-| 9d | 建幕工作区：`index.tsv` + `consistency.md` + `proof/` | `proofreading-pipeline` | 每幕场景齐全，`done` 列可打勾 |
-| 10 | 格式校验 | `proofreading-pipeline` | `check_zh.py` 报 0 处 |
-| 11 | 语义审校（**一幕派一个 Qwen4 子代理**，内部逐场打勾） | `proofreading-pipeline` | 每场有输出（问题行或 `ALL OK`）；索引表 `done` 全为 DONE；跨场不一致必须报 |
-| 11b | **机械复扫**：按全局术语表扫译文 | `story-translation-pipeline` | 未按表译的行全部列出 |
-| 11c | **改稿**：`fixlist` 交 DeepSeek 子代理逐场改 ZH | `proofreading-pipeline` | 清单条目逐条落实 |
-| 12 | （可选）校对/润色阶段的成人向附加处理：本仓库只保留流程与润色提示词结构占位 | 自行处理，见 `references/adult-content.md` | 按该文档的流程收尾；占位符与标签未破 |
-| 13 | 重建补丁 `zz_zh_dlg_*.rpy`（先跑 `check_ids.py --fix`） | `renpy-reverse-localization` | 块数与 id 数一致 |
-| 14 | 字体、默认语言、字号 | 同上 | 无豆腐块，启动即中文 |
-| 15 | `lint` + 实机 | 同上 | 0 error，双击 exe 能玩 |
-| 16 | 交付 | 本 skill | 自包含目录 + 原版 zip |
+## 统一主流程（所有引擎共用）
 
-## 每一步用什么模型
-
-**只有三种活要模型**（翻译 / 术语审定 / 语义审校），其余都是引擎或脚本。 服务统一用 `llama_start` 起、`llama_status` 查、`llama_stop` 收工。
-
-参数只在 `models.json` 里一份（`translate` / `breakpoint` / `review` / `terms` 四个角色），别抄进文档——抄一份就多一份会漂的副本。
-
-| 步 | 用哪份配置 | 模型 |
+| 阶段 | 必须做什么 | 唯一归谁 / 产物 |
 |---|---|---|
-| 8–9 翻译 | `translate` | Index-Translate-Omni 35B-A3B Q4_K_M |
-| 9b 大场景切点 | `breakpoint` | Qwen4-35B-A3B |
-| 9c 术语审定 | `terms` | Qwen4-35B-A3B |
-| 11 语义审校 | `review` | Qwen4-35B-A3B |
-| 5–6 场景提取 | 不用模型 | 引擎 AST |
-| 13–15 回填装机 | 不用模型 | 脚本 + `lint` |
+| **U0 立规矩** | 项目配置：names/术语起点、语言基线/人物声线卡/禁用词、可选附加润色的范围与授权、UI 语言与长度规则；写入 `consistency.md` / 项目配置。 | lead/项目；缺附加润色范围时对应复核 `BLOCKED`；缺声线配置时交付报告要显式写“未启用”，不能默认为已审 |
+| **U1 全量盘点 + 上下文** | 枚举**所有**玩家可见文本：对白/旁白/选项/分支、菜单/按钮/设置/提示/通知/HUD/数据库/插件/系统文本；每项有稳定 ID、`kind`、`source_ref`、可见性与覆盖证据。剧情要有**场景/触发关系图**（节点、边、guard/entry condition、变量/分支）；UI 要有屏幕/控件/动作/状态/截图上下文。 | 引擎适配器 + `story-text-prep`（统一契约）；产 `text_catalog`、`coverage_manifest`、`scene_graph`、`ui_context` |
+| **U2 归一分轨** | 归一到同一 `text_unit`/`line_map` 契约；按 kind 分轨：对白/旁白/选择/剧情文本 → **Story track**；按钮/菜单/设置/标签/提示/HUD/系统消息等 → **UI track**（`ui-localization`）。其它 surface 显式归类，不能留未分类。 | `story-text-prep` + `ui-localization`；不按“提取文件类型”分；菜单问题与选项不可拆 |
+| **U3 术语** | 术语在翻译后、审校前定死：机械抽候选 → 逐幕审定 → 合并全局表 → 冲突裁定；UI 与剧情共用术语表，UI 专属简短术语另记。 | `story-translation-pipeline`；唯一权威 `terms.tsv` |
+| **U4 初译** | **强制掩码** → 整场/按 batch ≤90 行初译；UI 按屏幕/控件上下文成组翻译，不是词表孤立翻。 | Story：`story-translation-pipeline`；UI：`ui-localization`（共用同一 ID/术语/掩码/回写合同）；`out_final` + 行数/占位符对账 |
+| **U5 初轮审校** | Story 用 `proofreading-pipeline` 五类语义/可读性 + 项目声线/禁用词硬规则；UI 用 `ui-localization` 的 UI 专用评审（功能/屏幕位置/动作/状态/术语/长度/技术）。同一 3 列问题表 schema，可合并。 | `proofreading-pipeline` / `ui-localization`（**只判不改**）；更新 index/`ALL OK`/覆盖 |
+| **U6 改稿 + 复审闭环** | 多路审校按 `id` 合并成**唯一** fixlist；fixer 逐条改 ZH；每个 finding 有落实记录。改完回 U5 复审受影响项；未复审不得进入下一 gate。 | `proofreading-pipeline` 合并规则 + fixer + lead；`fixes→final_zh` 或 `zh_final` |
+| **U7 可选附加润色** | 不是每个游戏都有。先确认做不做、范围与授权；只改项目允许的行并保留 id、占位符与标签；写 `out/<group>.md` 只放改动行 + index。本仓库不提供这一环节的提示词或操作细则。 | 可选；没有/不做就跳过整段 |
+| **U8 可选附加润色复核** | **做了 U7 就必须做**：独立复核检查每一处实际改动（changed ids）：越界、事实/主客/关系、项目范围/声线、可读性、技术；只判不改。缺范围→BLOCKED。 | 独立 gate；问题→fixer 只撤回/删减越界部分→复审 |
+| **U9 最终审校** | 所有内容改动结束后，**在最后一版文本上**复审受影响场次：Story 走 `proofreading-pipeline`（合法附加改动不当“漏译/加戏”，改错事实/主客/关系仍报）；UI 走 `ui-localization` 复审受影响屏幕。旧审校/`ALL OK` 失效。 | `proofreading-pipeline`（终审）+ `ui-localization` 的 UI 复审；没有改过才能沿用 |
+| **U10 回填/安装/运行期验证** | 适配器按各自安全映射回填（id/占位符/控制符/token 全对账）；静态校验 → 运行时验证：剧情分支/条件路径、UI 各屏幕、菜单、HUD、存读档、字数溢出、字体；截图与未验证项留痕。 | 引擎适配器（`renpy-reverse-localization` / `rpgmaker-localization`）；覆盖与实机证据 |
+| **U11 交付** | 自包含中文副本/补丁 + 交付报告（配置启用状态、覆盖、实机证据、未验证、回滚说明）。**交付目录不预设：完成后统一询问用户成品放哪**。 | 本 skill + 适配器 |
 
-Qwen4 的三份配置共用同一个量化/草稿器（**UD-IQ3_XXS + DFlash2** Q4_K_M, n=7），统一开思考、预算 1024，只在 `parallel` 与 `request` 温度/上限上不同；换模型会顶掉现有服务，`llama_stop` 再 `llama_start`。
+**Gate 链（不得绕过）**：
 
-`start-server.ps1` 只在没有工具的裸环境里用（`-Model <模型路径>`，端口 8906）；有 DSH 工具时用 `llama_start`。
-
-### 三条硬约束
-
-1. **直连 llama-server，不走代理。** 代理会多塞约 1,000 token 的无关工具、甚至自己调 `web_search`（数字见 `case/proxy-bench.md`）。
-2. **所有 Qwen4 环节统一开思考、预算 1024。** 不要按任务切换思考参数；无上限时子代理会跑到被中断。
-3. **翻译与审校必须用不同模型。** Index 自己评自己看不出主客颠倒；审校固定用 Qwen4。
-
-### 模型文件
-
-模型见仓库 README 的「模型」一节。`models.json` 里的 `<MODELS_DIR>` 与 drafter 路径要换成本机实际路径；参数是本机实测值（RTX 5090 D v2 24GB + 31GB RAM），其他硬件自行调整。
-
-## 一条硬规矩：id 一致性
-
-任何环节改完译文，**回填前必须跑一次 id 校验**：
-
-```powershell
-python scripts/check_ids.py --base <项目> --fix
+```
+全量盘点/上下文(G0) → 格式/ID(G1) → 初轮审校(G2) → 改稿→复审(G3)
+→（可选）附加润色 → 附加润色复核(G4) → 最终审校(G5)
+  → 回填/静态(G6) → 运行期/UI/分支验证(G7) → 交付
 ```
 
-实盘教训见 `case/id-drift.md`。校验脚本逐文件按行比对 `scenes/` 与译文，不一致就按位置改回去。
+任何改稿、附加润色、风格/术语改变，旧审校结果对当前文本即失效；最终审校必须发生在**最后一版文本**。G0/G1 发现没有上下文、ID/覆盖断链、未分类文本，先修源信息再翻译；不允许跳 gate。
 
-**给模型的输入一律用数字 id**（`scene_number.py`），引擎 id 只留在本地——
-模型看不到就不会乱改。
+## 适配器接口（只负责“取文本/上下文”和“回填/实机”）
 
-## 云端收尾
+| 引擎 | 提取 + 上下文 | 回填 + 验证 | 引擎专属契约 |
+|---|---|---|---|
+| **Ren'Py** | `renpy-reverse-localization`：反编译/AST 导出、翻译节点与 id、**条件/菜单/跳转/调用 guard 图**、字体、screen/UI 注入 | 同 skill：重建 `zz_zh_dlg_*.rpy`、check_ids、lint、运行期验证 | `.rpyc/.rpa`、translate 块、`_()`、screen 字面量、`config`、字体豆腐块 |
+| **RPG Maker MV/MZ** | `rpgmaker-mv-event-graph` / `rpgmaker-mz-event-graph` + `rpgmaker-localization`：工程还原、事件图与页面/开关/变量/自开关/公共事件条件、数据库/插件/JS/UI 可见文本审计 | `rpgmaker-localization`：batch `Bxxx` 合同、安全回填、`node --check`、静态/实机验收 | `Bxxx` 批、`proofs/index/notes/fixes`、data/插件/JS 文件 |
+| 其它/自写 | 写一个遵守同一契约的 adapter；可复用 `story-text-prep` | 自写 safe-backfill + 运行期验证 | 只决定提取/回填格式，不另定判据 |
 
-改稿（11c）与术语冲突裁定（9c）可派 DeepSeek 子代理做，不占本地 GPU；只动 `ZH` 列、
-不重写整句、不碰 `{...}` 与 `[player_name]`、给对账表。
+每个 adapter 必须交付/接受：
 
-## 三个分叉
+1. **TextUnit 契约**（统一字段，至少）：`id`/`source_ref`、`kind`（dialogue/narration/choice/menu/ui/system/db/plugin…）、`text`、`speaker`、`context_ref`、`line_map`、`visible/eligible`、`source_hash`、覆盖与用途证据。没有的标 `unknown`。
+2. **场景/触发关系图（所有引擎都必须有）**：每个剧情场景节点有 `entry_conditions`（允许 `always`），每条边有 `kind`（顺序/选择/跳转/调用/返回）和 `guard` 条件；分支/循环/公共事件/选项路径、变量/开关/持久状态要能追。格式与最小字段以 `story-text-prep/references/scene-graph-contract.md` 为准。**Ren'Py 的 if/menu/jump/call 与 RPG Maker 的事件页/开关/变量/自开关/公共事件同属这一张图**——不要因为 Ren'Py 更线性就省略，也不要只有 RPG Maker 才有条件图。
+3. **UI 上下文**：每条 UI 文本带 `screen_id/screen_title`、`widget_type`、`action`（点击/切换/进入什么）、`state`（normal/hover/disabled/on/off）、相邻标签/提示、`screenshot_ref`、长度/换行/快捷字约束、出现条件。具体格式与审校见 `ui-localization`。
+4. 适配器负责**可信提取**（不能用文本相邻猜显示关系/触发条件）与**安全回填**（id、占位符、控制符、token、插件逻辑用途都核对）。它**不定义**翻译/审校标准，也不得跳过任何 gate。**冲突规则**：质量判据以 core skill（`proofreading-pipeline` / `story-translation-pipeline` / `ui-localization`）为准；引擎文件布局、回填方式以适配器页为准。
 
-**一、`game/` 里是什么**
+## 单一标准来源（不要复制/另立）
 
-| 看到 | 走法 |
+| 问题 | 唯一权威 |
 |---|---|
-| `*.rpyc` 散落 | 常规：反编译 → 注入 |
-| 只有 `*.rpa` + `cache/` | 打包轨道，读 `renpy-reverse-localization/references/rpa-packed-release.md` |
+| 文本契约、显示关系、场景图、ID/line_map、覆盖、UI 约束收集 | [`story-text-prep`](../story-text-prep/SKILL.md) + `references/scene-graph-contract.md` |
+| 初译、术语、掩码、术语归一、三栏对照 | [`story-translation-pipeline`](../story-translation-pipeline/SKILL.md) |
+| 审校、五类判据、项目声线/禁用词、合并 fixlist、改后复审 | [`proofreading-pipeline`](../proofreading-pipeline/SKILL.md) |
+| 可选附加润色的流程与边界 | 见 [`references/adult-content.md`](references/adult-content.md)（本仓库只保留占位，不提供写法） |
+| UI 文本的上下文、翻译法、UI 专用审校、屏幕级回填验证 | [`ui-localization`](../ui-localization/SKILL.md) |
+| 模型/route/服务/子代理/并发/预算 | [`model-routing`](../model-routing/SKILL.md) |
 
-**二、有没有现成 `tl/<lang>`**
+引擎适配器 skill 里遇到与本表重复的质量标准：以本表为准；**由本表指向的核心 skill 维护**。引擎适配器可保留自己的文件布局/批次合同，但不得改写五类判据或另写一套“通过标准”。
 
-先看它够不够用。命中率高说明译文在、只是没生效（字体或语言开关），**别急着重译**。
+## 文本类型路由（必须先分类，再翻译）
 
-**三、成人向场景**
+- **Story track**：对白、旁白、内心独白、选择菜单及父问题、分支后果文本、叙事性提示。走 `story-text-prep` → `story-translation-pipeline` → `proofreading-pipeline`。
+- **UI track**：主菜单/暂停菜单/设置、按钮、标签、页签、下拉、开关、滑块、确认框、提示/错误、HUD、存读档界面、帮助/教程、插件窗口、键位说明等。走 `ui-localization`（专用上下文+翻译+UI 审校+屏幕级回填验证）。**绝不把 UI 当孤立单词表翻**：同一个“Play”在媒体控制/播放中是“播放”，不是“玩家”；“Text Speed”是文字显示速度，不是打字速度。必须看它出现在哪个屏幕、是什么控件、点了会发生什么、周围是什么字。
+- **其它 surface**（数据库说明、插件参数、系统/报错文本等）：先判用途是叙事 → Story、界面/控件 → UI、纯程序内部键 → 不翻但要记录；没有 `kind`/用途证据不能送翻。
 
-翻译与审校统一走正常流程——翻译阶段使用默认（SFW）提示词，不单独为成人向场景更换翻译提示词；成人向内容只在可选的校对/润色阶段按 `references/adult-content.md` 的流程处理。
+UI 与 Story 共用：同一个 `text_catalog`/ID 空间、同一份术语表、同一份 `consistency.md` 声线/禁用词/项目政策、同一 fixlist 合并规则、同一“最后一版复审” gate。**区别只是上下文合同和审校项（UI 不做人物声线/附加润色）。**
 
-## 项目目录建议
+## 开始 / 卡住时看哪
 
-```
-<项目>/
-├─ game_zh/                 副本
-├─ ast_dump.json            引擎 AST（场景边界的唯一来源）
-├─ scenes/                  送翻的场景（引擎 id）
-├─ masked/                  掩码后的场景 + *.json 映射
-├─ out_final/               Index 初译（掩码态）
-├─ zh_final/                当前译文（引擎 id；改稿都落在这）
-├─ proof_work/<幕>/         index.tsv · consistency.md · proof/*.tsv
-│                            · candidates.tsv · terms.tsv · fixlist/
-├─ terms.tsv                全局术语表（+ terms_conflicts.tsv / terms_resolved.tsv）
-└─ patch/                   最终 zz_zh_*.rpy
-```
-
-## 卡住了回哪一步
-
-| 症状 | 回哪 |
-|---|---|
-| 场景行数比预期多很多 | 第 5 步：AST 导出，别用文本匹配 |
-| 译文行数对不上 | 第 9 步：大场景先让 Qwen4（思考 1024、两路并行）给切点，不要按行数硬切 |
-| 标签丢了或被改 | 第 8 步：掩码，不是提示词 |
-| 满屏方块 | 第 14 步：字体映射 |
-| 启动还是英文 | 第 14 步：`config.language` + `init` 优先级 |
-| 界面还有英文 | 第 14 步：`_()` 与 screen 裸字面量两套注入 |
-| 子代理报「文件 not found」 | 名单从磁盘列（`Get-ChildItem` / 脚本），**不要手抄**（`case/handwritten-list.md`） |
-| 译文对得上但 id 错位 | 回填前跑 `scripts/check_ids.py --base <项目> --fix`；送模型用数字序号 |
-| 同一术语两种译法 | 第 9c 步术语阶段定死，不要在审校里临时拿主意 |
+- 引擎判定与适配器：Ren'Py → `renpy-reverse-localization`；RPG Maker MV/MZ → `rpgmaker-mv-event-graph` / `rpgmaker-mz-event-graph` + `rpgmaker-localization`；**总流程永远从本页 U0–U11 走**。
+- 文本准备/场景图/UI上下文：`story-text-prep`；UI 专用：`ui-localization`。
+- 具体引擎的手动步骤备忘见 `references/renpy-adapter-walkthrough-legacy.md`（旧 Ren'Py 流水账，仅作适配细节参考，编号不是标准）；RPG Maker 的适配细节看其 skill 本身。
+- 模型选择/子代理派发：`model-routing`。
+- 交付前必须回答：全量覆盖了吗？场景触发/条件图有吗？UI 屏幕/控件/动作/状态/截图有吗？审校是在最后一版上的吗？可选附加改动经过复核了吗？运行期验证过分支和 UI 吗？未验证项写了吗？
 
 ## 两条总原则
 
-**边界问引擎，格式归脚本，意思归另一个模型，风格不设评审。**
+**边界问引擎，格式归脚本，意思与项目声线/语域归审校，个人风格好恶不设评审；可选附加润色的越界由独立复核负责；UI 文本用专用 UI 上下文与 UI 审校，不得当孤立单词翻。**
 
-**所有脚本必须强制 UTF-8 输出。** Windows 控制台默认 GBK，脚本被管道捕获时中文会变乱码，子代理读到的就是一堆 `锟斤拷`。每个 .py 开头都要有：
-
-```python
-import sys; sys.stdout.reconfigure(encoding='utf-8')
-```
-
-不要依赖调用方设 `PYTHONIOENCODING`——子代理不会设。
-
-细节不要在这里找——每一步都指向具体 skill。本 skill 只负责「现在该做哪一步」和「做完了算不算数」。
+**所有脚本必须强制 UTF-8 输出。** Windows 控制台默认 GBK，脚本被管道捕获时中文会变乱码。每个 .py 开头都要有 `import sys; sys.stdout.reconfigure(encoding='utf-8')`。
